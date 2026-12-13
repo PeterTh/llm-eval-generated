@@ -342,13 +342,16 @@ int main(int argc, char **argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+    long local_ms = duration.count();
+    long max_ms = 0;
+    MPI_Reduce(&local_ms, &max_ms, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
 
     if (root) {
-        printf("Computation time: %ld ms\n", (long)duration.count());
+        printf("Computation time: %ld ms\n", max_ms);
         double cellUpdates = 0.0;
         if (nx > 2 && ny > 2 && nz > 2)
             cellUpdates = (double)((nx - 2) * (ny - 2) * (nz - 2)) * (double)iterations;
-        double secs = duration.count() / 1000.0;
+        double secs = max_ms / 1000.0;
         if (secs <= 0.0) secs = 0.001;
         double mcups = cellUpdates / secs / 1e6;
         printf("Performance: %.3f MCellUpdates/s\n", mcups);

@@ -403,10 +403,14 @@ int main(int argc, char** argv) {
 
     const auto end = std::chrono::high_resolution_clock::now();
     const auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+    const double localDurationUs = static_cast<double>(duration.count());
+    double maxDurationUs = 0.0;
+    MPI_Reduce(&localDurationUs, &maxDurationUs, 1, MPI_DOUBLE, MPI_MAX,
+               0, MPI_COMM_WORLD);
 
     if (isRoot) {
-        const double secs = std::max(1.0, static_cast<double>(duration.count())) / 1e6;
-        printf("Computation time: %.3f ms\n", duration.count() / 1000.0);
+        const double secs = std::max(1.0, maxDurationUs) / 1e6;
+        printf("Computation time: %.3f ms\n", maxDurationUs / 1000.0);
         printf("Options per second: %.0f\n",
                numOptions > 0 ? numOptions / secs : 0.0);
         printf("MPI ranks: %d, OpenMP threads/rank: %d, CUDA devices: %d\n",

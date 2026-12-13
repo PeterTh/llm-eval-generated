@@ -486,10 +486,13 @@ int main(int argc, char** argv) {
     runSimulation(world, n_iters);
     MPI_Barrier(cart);
     const double end = MPI_Wtime();
+    const double local_seconds = end - start;
+    double max_seconds = 0.0;
+    MPI_Reduce(&local_seconds, &max_seconds, 1, MPI_DOUBLE, MPI_MAX, 0, cart);
 
     int exit_code = 0;
     if (is_root) {
-        const long duration_ms = static_cast<long>((end - start) * 1000.0);
+        const long duration_ms = static_cast<long>(max_seconds * 1000.0);
         printf("Computation time: %ld ms\n", duration_ms);
 
         const int n_measured_iters = std::max(n_iters - 1, 1);

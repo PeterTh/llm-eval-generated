@@ -1010,7 +1010,11 @@ int main(int argc, char** argv) {
         MPI_Allreduce(&state.nonZeroKijLocal, &nonZeroKij, 1, MPI_LONG_LONG, MPI_SUM,
                       MPI_COMM_WORLD);
 
-        long totalTime = preDuration + simDuration + distDuration;
+        double localTotalSeconds = (tPre1 - tPre0) + (tSim1 - tSim0) + (tDist1 - tDist0);
+        double globalTotalSeconds = 0.0;
+        MPI_Reduce(&localTotalSeconds, &globalTotalSeconds, 1, MPI_DOUBLE, MPI_MAX,
+                   0, MPI_COMM_WORLD);
+        long totalTime = static_cast<long>(globalTotalSeconds * 1000.0);
         if (isRoot) {
             printf("Total computation time: %ld ms\n", totalTime);
 

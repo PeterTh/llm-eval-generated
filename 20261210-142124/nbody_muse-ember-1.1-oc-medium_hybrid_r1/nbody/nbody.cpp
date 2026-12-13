@@ -373,7 +373,10 @@ int main(int argc, char** argv) {
     const auto end = std::chrono::high_resolution_clock::now();
     const auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
 
-    if (isRoot) printf("Simulation time: %ld ms\n", duration.count());
+    const long localDurationMs = duration.count();
+    long maxDurationMs = 0;
+    MPI_Reduce(&localDurationMs, &maxDurationMs, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+    if (isRoot) printf("Simulation time: %ld ms\n", maxDurationMs);
 
     int exitCode = 0;
 

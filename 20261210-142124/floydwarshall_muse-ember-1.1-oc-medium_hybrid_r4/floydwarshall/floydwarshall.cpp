@@ -394,6 +394,7 @@ int main(int argc, char** argv) {
         MPI_Request bcastReq = MPI_REQUEST_NULL;
 #pragma omp master
         {
+            tStart = std::chrono::high_resolution_clock::now();
             if (n > 0) {
                 const int owner = ownerOfRow(n, np, 0);
                 if (useSharedBcast) {
@@ -445,11 +446,6 @@ int main(int argc, char** argv) {
                                        n * sizeof(unsigned int),
                                        cudaMemcpyHostToDevice, 0));
             CUDA_CHECK(cudaEventRecord(evPivot[2 * t], 0));
-        }
-#pragma omp barrier
-#pragma omp master
-        {
-            tStart = std::chrono::high_resolution_clock::now();
         }
 #pragma omp barrier
 
@@ -573,12 +569,14 @@ int main(int argc, char** argv) {
         }
     }  // end OpenMP parallel region
 
+    double localSecs = std::chrono::duration<double>(tEnd - tStart).count();
+    double secs = 0.0;
+    MPI_Reduce(&localSecs, &secs, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     long long elapsedMs = 0;
     if (rank == 0) {
-        elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(tEnd - tStart).count();
+        elapsedMs = static_cast<long long>(secs * 1000.0);
         printf("Computation time: %lld ms\n", elapsedMs);
         double ops = (double)n * (double)n * (double)n;
-        double secs = std::chrono::duration<double>(tEnd - tStart).count();
         double gflops = (secs > 0) ? ops / secs / 1e9 : 0.0;
         printf("Performance: %.3f GOPS\n", gflops);
     }

@@ -285,13 +285,13 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaStreamSynchronize(stream));
     const double tEnd = MPI_Wtime();
 
-    // Global span: earliest start to latest finish across ranks.
-    double globalStart = 0.0, globalEnd = 0.0;
-    MPI_Reduce(&tStart, &globalStart, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD);
-    MPI_Reduce(&tEnd,   &globalEnd,   1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    // Maximum complete local elapsed duration across ranks.
+    const double localElapsed = tEnd - tStart;
+    double globalElapsed = 0.0;
+    MPI_Reduce(&localElapsed, &globalElapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     if (isRoot) {
-        const double seconds = std::max(globalEnd - globalStart, 1e-12);
+        const double seconds = std::max(globalElapsed, 1e-12);
         printf("Computation time: %ld ms\n", static_cast<long>(seconds * 1000.0));
         double gflops = (2.0 * (double)N * (double)N * (double)N) / seconds / 1e9;
         printf("Performance: %.3f GFLOPS\n", gflops);

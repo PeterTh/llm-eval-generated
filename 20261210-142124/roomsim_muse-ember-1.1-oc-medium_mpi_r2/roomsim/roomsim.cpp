@@ -1029,6 +1029,7 @@ int main(int argc, char** argv) {
 
     auto endPre = std::chrono::high_resolution_clock::now();
     auto preDuration = std::chrono::duration_cast<std::chrono::milliseconds>(endPre - startPre).count();
+    MPI_Allreduce(MPI_IN_PLACE, &preDuration, 1, MPI_LONG, MPI_MAX, g_comm);
 
     // Dense local matrices no longer needed once CSR is built.
     state.localKij.clear(); state.localKij.shrink_to_fit();
@@ -1048,6 +1049,7 @@ int main(int argc, char** argv) {
 
     auto endSim = std::chrono::high_resolution_clock::now();
     auto simDuration = std::chrono::duration_cast<std::chrono::milliseconds>(endSim - startSim).count();
+    MPI_Allreduce(MPI_IN_PLACE, &simDuration, 1, MPI_LONG, MPI_MAX, g_comm);
 
     if (isRoot()) { printf("Simulation time: %ld ms\n", simDuration); printf("\n"); }
 
@@ -1060,6 +1062,7 @@ int main(int argc, char** argv) {
 
     auto endDist = std::chrono::high_resolution_clock::now();
     auto distDuration = std::chrono::duration_cast<std::chrono::milliseconds>(endDist - startDist).count();
+    MPI_Allreduce(MPI_IN_PLACE, &distDuration, 1, MPI_LONG, MPI_MAX, g_comm);
 
     if (isRoot()) printf("Distance computation time: %ld ms\n", distDuration);
     if (isRoot()) printf("\n");

@@ -446,8 +446,6 @@ int main(int argc, char** argv) {
     }
 
     MPI_Barrier(MPI_COMM_WORLD);
-    const double t1 = MPI_Wtime();
-    const double elapsed = t1 - t0;
 
     if (!ok) {
         if (rank == 0) printf("Cholesky decomposition failed\n");
@@ -463,6 +461,12 @@ int main(int argc, char** argv) {
             std::fill(row + gi + 1, row + n, 0.0);
         }
     }
+
+    const double t1 = MPI_Wtime();
+    const double localElapsed = t1 - t0;
+    double elapsed = 0.0;
+    MPI_Reduce(&localElapsed, &elapsed, 1, MPI_DOUBLE, MPI_MAX, 0,
+               MPI_COMM_WORLD);
 
     if (rank == 0) {
         const long ms = static_cast<long>(elapsed * 1000.0);

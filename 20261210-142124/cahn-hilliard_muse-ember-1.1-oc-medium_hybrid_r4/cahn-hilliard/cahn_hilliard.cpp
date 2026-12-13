@@ -467,11 +467,13 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaStreamSynchronize(copy_stream));
     MPI_Barrier(subcomm);
     const auto end = std::chrono::high_resolution_clock::now();
-    const double elapsed_s =
+    const double local_elapsed_s =
         std::chrono::duration<double>(end - start).count();
+    double elapsed_s = 0.0;
+    MPI_Reduce(&local_elapsed_s, &elapsed_s, 1, MPI_DOUBLE, MPI_MAX, 0, subcomm);
     const long elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(end - start)
-            .count();
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::duration<double>(elapsed_s)).count();
 
     // Assemble the full field on rank 0 (original global order) when the
     // result is requested; this also keeps print_results identical.

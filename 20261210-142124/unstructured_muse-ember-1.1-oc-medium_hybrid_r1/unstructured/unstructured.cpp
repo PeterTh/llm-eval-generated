@@ -488,11 +488,13 @@ int main(int argc, char** argv) {
         cur ^= 1;  // ping-pong by pointer swap, no copies
     }
 
+    CUDA_CHECK(cudaStreamSynchronize(computeStream));
     auto end = std::chrono::high_resolution_clock::now();
     MPI_Barrier(MPI_COMM_WORLD);
-    auto duration_ms = std::chrono::duration<double, std::milli>(end - start).count();
-
-    CUDA_CHECK(cudaStreamSynchronize(computeStream));
+    auto local_duration_ms = std::chrono::duration<double, std::milli>(end - start).count();
+    double duration_ms = 0.0;
+    MPI_Reduce(&local_duration_ms, &duration_ms, 1, MPI_DOUBLE, MPI_MAX,
+               0, MPI_COMM_WORLD);
 
     // ---- Copy owned slab back (contiguous rows inside the padded arrays) --
     std::vector<double> localEnergy; localEnergy.resize(size_t(localElems));

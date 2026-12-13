@@ -467,8 +467,10 @@ int main(int argc, char** argv) {
     }
     CUDA_CHECK(cudaStreamSynchronize(stream));
     const auto end = std::chrono::high_resolution_clock::now();
-    const double durationMs =
+    const double localDurationMs =
         std::chrono::duration<double, std::milli>(end - start).count();
+    double durationMs = 0.0;
+    MPI_Reduce(&localDurationMs, &durationMs, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     // --- Gather the result (and reference) to rank 0. ---
     std::vector<double> localOut(static_cast<size_t>(localRows), 0.0);

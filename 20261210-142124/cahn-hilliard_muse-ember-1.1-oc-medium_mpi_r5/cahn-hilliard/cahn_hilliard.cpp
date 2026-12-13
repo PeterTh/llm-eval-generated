@@ -533,12 +533,12 @@ int main(int argc, char** argv) {
 
     MPI_Barrier(d.cart);
     const auto end = std::chrono::high_resolution_clock::now();
-    const auto duration =
-        std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
-    const double secs = std::chrono::duration<double>(end - start).count();
+    const double localSecs = std::chrono::duration<double>(end - start).count();
+    double secs = 0.0;
+    MPI_Reduce(&localSecs, &secs, 1, MPI_DOUBLE, MPI_MAX, 0, d.cart);
 
     if (isRoot) {
-        printf("Computation time: %ld ms\n", static_cast<long>(duration.count()));
+        printf("Computation time: %ld ms\n", static_cast<long>(secs * 1000.0));
         const double cellUpdates = static_cast<double>(gridSize) * iterations;
         const double mcups = (secs > 0.0) ? cellUpdates / secs / 1e6 : 0.0;
         printf("Performance: %.3f MCellUpdates/s\n", mcups);

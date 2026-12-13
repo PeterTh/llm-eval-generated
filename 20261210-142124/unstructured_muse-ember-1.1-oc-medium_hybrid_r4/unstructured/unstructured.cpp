@@ -574,8 +574,10 @@ int main(int argc, char** argv) {
 
     MPI_Barrier(MPI_COMM_WORLD);
     auto end = std::chrono::high_resolution_clock::now();
-    const double elapsed_s =
+    const double local_elapsed_s =
         std::chrono::duration_cast<std::chrono::duration<double>>(end - start).count();
+    double elapsed_s = 0.0;
+    MPI_Reduce(&local_elapsed_s, &elapsed_s, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     const long long duration_ms = static_cast<long long>(elapsed_s * 1000.0);
 
     // Gather the full field on rank 0 for hashing / output / validation.

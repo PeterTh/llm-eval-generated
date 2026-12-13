@@ -434,7 +434,9 @@ int main(int argc, char** argv) {
     }
     MPI_Barrier(MPI_COMM_WORLD);
     const double tEnd = MPI_Wtime();
-    const double elapsed = std::max(tEnd - tStart, 1e-12);
+    const double localElapsed = std::max(tEnd - tStart, 1e-12);
+    double elapsed = 0.0;
+    MPI_Reduce(&localElapsed, &elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     if (isRoot) {
         const long ms = (long)(elapsed * 1000.0);

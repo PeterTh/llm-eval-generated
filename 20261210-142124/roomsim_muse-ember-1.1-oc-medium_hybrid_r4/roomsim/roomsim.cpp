@@ -1346,7 +1346,13 @@ int main(int argc, char** argv) {
     auto distDuration = std::chrono::duration_cast<std::chrono::milliseconds>(endDist - startDist).count();
     if (isRank0()) printf("Distance computation time: %ld ms\n", (long)distDuration);
 
-    long totalTime = preDuration + simDuration + distDuration;
+    long localPhaseTimes[3] = {preDuration, simDuration, distDuration};
+    long maxPhaseTimes[3] = {0, 0, 0};
+    MPI_Reduce(localPhaseTimes, maxPhaseTimes, 3, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+    long totalTime = 0;
+    if (isRank0()) {
+        totalTime = maxPhaseTimes[0] + maxPhaseTimes[1] + maxPhaseTimes[2];
+    }
 
     // Non-zero Kij count (local rows on host), reduced to rank 0.
     long long localNonZero = 0;

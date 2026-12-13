@@ -662,9 +662,10 @@ int main(int argc, char** argv) {
     const std::vector<Cluster> clusters = qtClustering(points, threshold, rank, size);
 
     auto cluster_end = std::chrono::high_resolution_clock::now();
-    auto cluster_time = std::chrono::duration_cast<std::chrono::milliseconds>(
-        cluster_end - cluster_start);
     double time_sec = std::chrono::duration<double>(cluster_end - cluster_start).count();
+    MPI_Allreduce(MPI_IN_PLACE, &time_sec, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    auto cluster_time = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::duration<double>(time_sec));
 
     int exitCode = 0;
     if (isRoot) {

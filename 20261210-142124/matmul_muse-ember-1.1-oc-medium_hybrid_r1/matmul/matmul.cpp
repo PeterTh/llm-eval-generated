@@ -454,9 +454,11 @@ int main(int argc, char **argv) {
 
     gpuMultiplyStrip(Astrip, B, Cstrip, rows, N);
 
-    MPI_Barrier(MPI_COMM_WORLD);
     const double t1 = MPI_Wtime();
-    const double seconds = t1 - t0;
+    const double localSeconds = t1 - t0;
+    double seconds = 0.0;
+    MPI_Reduce(&localSeconds, &seconds, 1, MPI_DOUBLE, MPI_MAX, 0,
+               MPI_COMM_WORLD);
 
     // ---- gather C strips to rank 0 ------------------------------------------
     std::vector<double> C;

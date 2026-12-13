@@ -396,7 +396,9 @@ int main(int argc, char** argv) {
 
     MPI_Barrier(cart);
     const double endT = MPI_Wtime();
-    const double elapsed = endT - startT;
+    const double localElapsed = endT - startT;
+    double elapsed = 0.0;
+    MPI_Reduce(&localElapsed, &elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, cart);
 
     int exitCode = 0;
     if (isRoot) {

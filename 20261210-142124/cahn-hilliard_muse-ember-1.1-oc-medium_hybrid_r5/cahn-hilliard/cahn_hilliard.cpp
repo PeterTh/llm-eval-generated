@@ -454,9 +454,10 @@ int main(int argc, char** argv) {
 
     checkCuda(cudaDeviceSynchronize(), "final device sync");
     const auto end = std::chrono::high_resolution_clock::now();
-    const double seconds = std::chrono::duration<double>(end - start).count();
-    const long long durationMs =
-        std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+    const double localSeconds = std::chrono::duration<double>(end - start).count();
+    double seconds = 0.0;
+    MPI_Reduce(&localSeconds, &seconds, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    const long long durationMs = static_cast<long long>(seconds * 1000.0);
 
     if (isRoot) {
         printf("Computation time: %lld ms\n", durationMs);

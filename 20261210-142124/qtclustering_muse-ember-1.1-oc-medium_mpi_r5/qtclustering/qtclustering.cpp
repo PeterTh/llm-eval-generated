@@ -513,14 +513,16 @@ int main(int argc, char** argv) {
     const std::vector<Cluster> clusters =
         qtClusteringMPI(points, threshold, rank, size, bestInfoType, bestInfoOp);
 
-    MPI_Barrier(MPI_COMM_WORLD);
     const double cluster_end = MPI_Wtime();
+    const double local_time_sec = cluster_end - cluster_start;
+    double max_time_sec = 0.0;
+    MPI_Reduce(&local_time_sec, &max_time_sec, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     MPI_Op_free(&bestInfoOp);
     MPI_Type_free(&bestInfoType);
 
     if (rank == 0) {
-        const double time_sec = std::max(1e-9, cluster_end - cluster_start);
+        const double time_sec = std::max(1e-9, max_time_sec);
         const long cluster_ms = std::lround(time_sec * 1000.0);
 
         printf("Clustering time: %ld ms\n", cluster_ms);

@@ -381,8 +381,11 @@ int main(int argc, char** argv) {
     // Microsecond resolution internally (the GPU can finish small grids
     // in under a millisecond); report milliseconds rounded up, >= 1 ms.
     auto durationUs = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-    const long long msPrint = std::max(1LL, (long long)((durationUs.count() + 999) / 1000));
-    const double elapsedSec = durationUs.count() / 1e6;
+    const long long localDurationUs = (long long)durationUs.count();
+    long long maxDurationUs = 0;
+    MPI_Reduce(&localDurationUs, &maxDurationUs, 1, MPI_LONG_LONG_INT, MPI_MAX, 0, MPI_COMM_WORLD);
+    const long long msPrint = std::max(1LL, (maxDurationUs + 999) / 1000);
+    const double elapsedSec = maxDurationUs / 1e6;
 
     if (isRoot) {
         printf("Computation time: %lld ms\n", msPrint);

@@ -779,6 +779,7 @@ int main(int argc, char** argv) {
     MPI_Bcast(points.data(), 2 * num_points, MPI_DOUBLE, 0, MPI_COMM_WORLD);
 
     // One-time preprocessing: CSR neighbour graph (OpenMP) + device buffers.
+    auto cluster_start = std::chrono::high_resolution_clock::now();
     NeighborGraph graph = buildNeighborGraph(points, threshold, rank, world);
 
     GpuBuffers gpu;
@@ -798,12 +799,15 @@ int main(int argc, char** argv) {
         fflush(stdout);
     }
 
-    auto cluster_start = std::chrono::high_resolution_clock::now();
     const std::vector<Cluster> clusters =
         qtClusteringHybrid(points, threshold, graph, gpu, rank, world, MPI_COMM_WORLD);
     auto cluster_end = std::chrono::high_resolution_clock::now();
-    auto cluster_time = std::chrono::duration_cast<std::chrono::milliseconds>(
-        cluster_end - cluster_start);
+    const long local_cluster_time = std::chrono::duration_cast<std::chrono::milliseconds>(
+        cluster_end - cluster_start).count();
+    long max_cluster_time = 0;
+    MPI_Reduce(&local_cluster_time, &max_cluster_time, 1, MPI_LONG, MPI_MAX,
+               0, MPI_COMM_WORLD);
+    const std::chrono::milliseconds cluster_time(max_cluster_time);
 
     if (gpu.enabled) gpu_free(gpu);
 

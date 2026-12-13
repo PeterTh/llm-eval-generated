@@ -424,14 +424,16 @@ int main(int argc, char **argv) {
     CUDA_CHECK(cudaStreamSynchronize(compStream));
     MPI_Barrier(MPI_COMM_WORLD);
     auto end = std::chrono::high_resolution_clock::now();
-    double elapsedSec =
-        std::chrono::duration<double>(end - start).count();
     long elapsedMs =
         std::chrono::duration_cast<std::chrono::milliseconds>(end - start)
             .count();
+    long maxElapsedMs = 0;
+    MPI_Reduce(&elapsedMs, &maxElapsedMs, 1, MPI_LONG, MPI_MAX, 0,
+               MPI_COMM_WORLD);
 
     if (isRoot) {
-        printf("Computation time: %ld ms\n", elapsedMs);
+        double elapsedSec = maxElapsedMs / 1000.0;
+        printf("Computation time: %ld ms\n", maxElapsedMs);
         double cellUpdates =
             (double)(nx * ny * nz) * (double)iterations;
         double mcups = elapsedSec > 0.0 ? cellUpdates / elapsedSec / 1e6 : 0.0;

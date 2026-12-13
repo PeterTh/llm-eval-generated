@@ -597,27 +597,6 @@ void initializeSimulation(SimulationState& state, int subdivisions, size_t times
     // Initialize reflectivity
     state.rho.resize(state.numTriangles, reflectivity);
 
-    // Per-row MT19937 draw counts: reproduces the exact sequential RNG stream
-    // of the original code. Pair (i,j) draws 64 uniforms iff i!=j and the
-    // pair is not culled by the normal-dot test (which consumes no draws).
-    {
-        size_t N = state.numTriangles;
-        std::vector<uint64_t> rowDraws(N, 0);
-        #pragma omp parallel for schedule(static)
-        for (size_t i = 0; i < N; ++i) {
-            uint64_t cnt = 0;
-            Vec3 ni = state.triangles[i].normal();
-            for (size_t j = 0; j < N; ++j) {
-                if (i == j) continue;
-                if (ni.dot(state.triangles[j].normal()) > 0.99f) continue;
-                cnt++;
-            }
-            rowDraws[i] = cnt * (uint64_t)(NUM_RAYS * 4);
-        }
-        state.rowRngOffsets.assign(N + 1, 0);
-        for (size_t i = 0; i < N; ++i) state.rowRngOffsets[i + 1] = state.rowRngOffsets[i] + rowDraws[i];
-    }
-
     // Distributed matrices (full matrices only assembled on rank 0 later)
     state.kijLocal.assign((size_t)state.localRows * state.numTriangles, ZERO);
     state.distancesLocal.assign((size_t)state.localRows, ZERO);
@@ -1265,6 +1244,27 @@ int main(int argc, char** argv) {
     // Precomputation (form factors on CUDA; exchanges via MPI as needed)
     auto startPre = std::chrono::high_resolution_clock::now();
 
+    // Per-row MT19937 draw counts: reproduces the exact sequential RNG stream
+    // of the original code. Pair (i,j) draws 64 uniforms iff i!=j and the
+    // pair is not culled by the normal-dot test (which consumes no draws).
+    {
+        size_t N = state.numTriangles;
+        std::vector<uint64_t> rowDraws(N, 0);
+        #pragma omp parallel for schedule(static)
+        for (size_t i = 0; i < N; ++i) {
+            uint64_t cnt = 0;
+            Vec3 ni = state.triangles[i].normal();
+            for (size_t j = 0; j < N; ++j) {
+                if (i == j) continue;
+                if (ni.dot(state.triangles[j].normal()) > 0.99f) continue;
+                cnt++;
+            }
+            rowDraws[i] = cnt * (uint64_t)(NUM_RAYS * 4);
+        }
+        state.rowRngOffsets.assign(N + 1, 0);
+        for (size_t i = 0; i < N; ++i) state.rowRngOffsets[i + 1] = state.rowRngOffsets[i] + rowDraws[i];
+    }
+
     if (mpiRank == 0) printf("Computing form factors (Kij)...\n");
     computeFormFactors(state, gpu);
     computeTimeDelays(state, gpu);
@@ -1333,7 +1333,10 @@ int main(int argc, char** argv) {
                     MPI_FLOAT, 0, MPI_COMM_WORLD);
     }
 
-    long totalTime = preDuration + simDuration + distDuration;
+    long localTotalTime = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::high_resolution_clock::now() - startPre).count();
+    long totalTime = 0;
+    MPI_Reduce(&localTotalTime, &totalTime, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
     int exitCode = 0;
 
     if (mpiRank == 0) {

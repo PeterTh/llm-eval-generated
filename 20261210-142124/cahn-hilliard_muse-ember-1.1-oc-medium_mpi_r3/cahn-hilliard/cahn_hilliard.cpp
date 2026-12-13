@@ -470,8 +470,10 @@ int main(int argc, char **argv) {
 
     MPI_Barrier(MPI_COMM_WORLD);
     const auto end = std::chrono::high_resolution_clock::now();
-    const auto durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
-    const double seconds = std::chrono::duration<double>(end - start).count();
+    const double localSeconds = std::chrono::duration<double>(end - start).count();
+    double seconds = 0.0;
+    MPI_Reduce(&localSeconds, &seconds, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    const auto durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::duration<double>(seconds)).count();
 
     if (isRoot) {
         printf("Computation time: %lld ms\n", (long long)durationMs);

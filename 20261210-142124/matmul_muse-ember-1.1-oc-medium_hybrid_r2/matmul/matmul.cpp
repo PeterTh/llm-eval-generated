@@ -389,7 +389,9 @@ int main(int argc, char** argv) {
     };
     MPI_Barrier(MPI_COMM_WORLD);
     const auto end = std::chrono::high_resolution_clock::now();
-    const double seconds = std::chrono::duration<double>(end - start).count();
+    const double localSeconds = std::chrono::duration<double>(end - start).count();
+    double seconds = 0.0;
+    MPI_Reduce(&localSeconds, &seconds, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     const long ms = static_cast<long>(std::llround(seconds * 1000.0));
 
     if (isRoot) {

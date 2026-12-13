@@ -438,7 +438,9 @@ int main(int argc, char** argv) {
     }
 
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(simEnd - simStart);
-    if (isRoot) printf("Simulation time: %ld ms\n", duration.count());
+    long localDurationMs = duration.count(), maxDurationMs = 0;
+    MPI_Reduce(&localDurationMs, &maxDurationMs, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+    if (isRoot) printf("Simulation time: %ld ms\n", maxDurationMs);
 
     // ---- Gather final state to rank 0 (original body order) -------------
     std::vector<double> fullPosHost(static_cast<size_t>(std::max(1, 3 * N)), 0.0);

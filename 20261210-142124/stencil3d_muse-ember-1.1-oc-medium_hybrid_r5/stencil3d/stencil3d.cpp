@@ -418,12 +418,14 @@ int main(int argc, char** argv) {
     }
 
     MPI_Barrier(cart);
-    const auto tEnd = std::chrono::high_resolution_clock::now();
     CUDA_CHECK(cudaStreamSynchronize(stream));
     CUDA_CHECK(cudaStreamSynchronize(computeStream));
+    const auto tEnd = std::chrono::high_resolution_clock::now();
+    const double localSecs = std::chrono::duration<double>(tEnd - tStart).count();
+    double secs = 0.0;
+    MPI_Reduce(&localSecs, &secs, 1, MPI_DOUBLE, MPI_MAX, 0, cart);
 
     if (isRoot) {
-        const double secs = std::chrono::duration<double>(tEnd - tStart).count();
         const long ms = (long)std::llround(secs * 1000.0);
         printf("Computation time: %ld ms\n", ms);
         const double interior = (nx >= 2 && ny >= 2 && nz >= 2)

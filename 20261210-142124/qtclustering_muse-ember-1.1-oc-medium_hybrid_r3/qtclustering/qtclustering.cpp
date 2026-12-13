@@ -584,13 +584,14 @@ int main(int argc, char** argv) {
     const std::vector<Cluster> clusters = qtClustering(points, threshold, rank, world);
 
     auto cluster_end = std::chrono::high_resolution_clock::now();
-    MPI_Barrier(MPI_COMM_WORLD);
+    double local_time_sec = std::chrono::duration<double>(cluster_end - cluster_start).count();
+    double time_sec = 0.0;
+    MPI_Reduce(&local_time_sec, &time_sec, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     int rc = 0;
     if (isRoot) {
         auto cluster_time = std::chrono::duration_cast<std::chrono::milliseconds>(
-            cluster_end - cluster_start);
-        double time_sec = std::chrono::duration<double>(cluster_end - cluster_start).count();
+            std::chrono::duration<double>(time_sec));
         if (time_sec <= 0.0) time_sec = 1e-9;
 
         printf("Clustering time: %ld ms\n", (long)cluster_time.count());

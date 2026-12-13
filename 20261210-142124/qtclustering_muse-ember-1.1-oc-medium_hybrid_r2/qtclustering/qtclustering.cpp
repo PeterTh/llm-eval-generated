@@ -579,12 +579,14 @@ int main(int argc, char** argv) {
 
     const std::vector<Cluster> clusters = qtClusteringHybrid(points, threshold, rank, size);
     auto cluster_end = std::chrono::high_resolution_clock::now();
-    MPI_Barrier(MPI_COMM_WORLD);
+    const double local_time_sec = std::chrono::duration<double>(cluster_end - cluster_start).count();
+    double global_time_sec = 0.0;
+    MPI_Reduce(&local_time_sec, &global_time_sec, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     if (isRoot) {
         auto cluster_time = std::chrono::duration_cast<std::chrono::milliseconds>(
-            cluster_end - cluster_start);
-        double time_sec = std::chrono::duration<double>(cluster_end - cluster_start).count();
+            std::chrono::duration<double>(global_time_sec));
+        double time_sec = global_time_sec;
         if (time_sec <= 0.0) time_sec = 1e-9;
         printf("Clustering time: %ld ms\n", static_cast<long>(cluster_time.count()));
         printf("Clusters found: %zu\n", clusters.size());

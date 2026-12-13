@@ -386,14 +386,18 @@ int main(int argc, char** argv) {
     auto end = std::chrono::high_resolution_clock::now();
     auto durationUs =
         std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
+    const double localDurationMs = durationUs / 1000.0;
+    double maxDurationMs = 0.0;
+    MPI_Reduce(&localDurationMs, &maxDurationMs, 1, MPI_DOUBLE, MPI_MAX, 0,
+               MPI_COMM_WORLD);
 
     if (isRoot) {
-        printf("Computation time: %ld ms\n", static_cast<long>(durationUs / 1000));
+        printf("Computation time: %ld ms\n", static_cast<long>(maxDurationMs));
         double cellUpdates =
             (nx >= 2 && ny >= 2 && nz >= 2)
                 ? static_cast<double>((nx - 2) * (ny - 2) * (nz - 2)) * iterations
                 : 0.0;
-        double secs = durationUs / 1e6;
+        double secs = maxDurationMs / 1000.0;
         double mcups = secs > 0.0 ? cellUpdates / secs / 1e6 : 0.0;
         printf("Performance: %.3f MCellUpdates/s\n", mcups);
     }

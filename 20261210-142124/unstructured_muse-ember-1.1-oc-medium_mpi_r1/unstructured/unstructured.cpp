@@ -456,8 +456,10 @@ int main(int argc, char** argv) {
 
     MPI_Barrier(cart);
     const auto tEnd = std::chrono::high_resolution_clock::now();
-    const long duration_ms =
+    const long local_duration_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(tEnd - tStart).count();
+    long duration_ms = 0;
+    MPI_Reduce(&local_duration_ms, &duration_ms, 1, MPI_LONG, MPI_MAX, 0, cart);
 
     const double* finalEnergy = W.energy[curBuf].data();
 

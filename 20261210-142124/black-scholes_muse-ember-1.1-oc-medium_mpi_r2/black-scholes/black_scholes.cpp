@@ -203,9 +203,9 @@ int main(int argc, char** argv) {
     for (size_t j = 0; j < localCount; ++j) {
         localResults[j] = blackScholes(makeOption(localStart + j));
     }
-    // Include the slowest rank in the reported time, but no communication.
-    MPI_Barrier(MPI_COMM_WORLD);
-    const double elapsed = MPI_Wtime() - startTime;
+    const double localElapsed = MPI_Wtime() - startTime;
+    double elapsed = 0.0;
+    MPI_Reduce(&localElapsed, &elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     if (isRoot) {
         printf("Computation time: %.3f ms\n", elapsed * 1e3);

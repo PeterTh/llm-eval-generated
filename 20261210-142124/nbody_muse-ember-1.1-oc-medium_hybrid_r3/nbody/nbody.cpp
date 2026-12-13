@@ -445,7 +445,10 @@ int main(int argc, char** argv) {
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
 
-    if (root) printf("Simulation time: %ld ms\n", (long)duration.count());
+    long local_ms = duration.count();
+    long max_ms = 0;
+    MPI_Reduce(&local_ms, &max_ms, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+    if (root) printf("Simulation time: %ld ms\n", max_ms);
 
     // Assemble the full state on every rank (root uses it for output).
     std::vector<double> fx(N), fy(N), fz(N), fvx(N), fvy(N), fvz(N);

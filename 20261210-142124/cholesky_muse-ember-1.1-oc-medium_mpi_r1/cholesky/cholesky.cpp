@@ -501,6 +501,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     double elapsed = end - start;
+    MPI_Allreduce(MPI_IN_PLACE, &elapsed, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
 
     if (rank == 0) {
         printf("Computation time: %ld ms\n", (long)(elapsed * 1000.0));

@@ -539,6 +539,7 @@ int main(int argc, char** argv) {
     std::vector<double> hostLocal;   // owned cells, contiguous (z,y,x) order
     double localMin = 1e300, localMax = -1e300;  // neutral for Allreduce
     int localBad = 0;
+    long localElapsedMs = 0;
 
     if (active) {
         // ---- CUDA device selection: one rank per GPU, round-robin --------
@@ -639,7 +640,7 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaStreamSynchronize(ctx.computeStream));
         MPI_Barrier(MPI_COMM_WORLD);
         auto end = std::chrono::high_resolution_clock::now();
-        auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+        localElapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
 
         // Copy owned slab to a contiguous host buffer (needed for the final
         // gather / validation on every active rank).
@@ -658,14 +659,6 @@ int main(int argc, char** argv) {
                               cudaMemcpyDeviceToHost));
         CUDA_CHECK(cudaFree(dContig));
 
-        if (isRoot) {
-            double cellUpdates = static_cast<double>(gridSize) * iterations;
-            double secs = duration.count() / 1000.0;
-            double mcups = (secs > 0.0) ? cellUpdates / secs / 1e6 : 0.0;
-            printf("Computation time: %ld ms\n", static_cast<long>(duration.count()));
-            printf("Performance: %.3f MCellUpdates/s\n", mcups);
-        }
-
         freeStageCtx(ctx);
         cudaFree(dCold);
         cudaFree(dCnew);
@@ -673,6 +666,16 @@ int main(int argc, char** argv) {
     } else {
         MPI_Barrier(MPI_COMM_WORLD);  // matches pre-loop barrier
         MPI_Barrier(MPI_COMM_WORLD);  // matches post-loop barrier
+    }
+
+    long maxElapsedMs = 0;
+    MPI_Reduce(&localElapsedMs, &maxElapsedMs, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+    if (isRoot) {
+        double cellUpdates = static_cast<double>(gridSize) * iterations;
+        double secs = maxElapsedMs / 1000.0;
+        double mcups = (secs > 0.0) ? cellUpdates / secs / 1e6 : 0.0;
+        printf("Computation time: %ld ms\n", maxElapsedMs);
+        printf("Performance: %.3f MCellUpdates/s\n", mcups);
     }
 
     // ---- Gather the full field on rank 0 (for -r printing) ---------------

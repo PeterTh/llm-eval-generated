@@ -422,6 +422,9 @@ int main(int argc, char** argv) {
 
     const auto end = std::chrono::high_resolution_clock::now();
     const auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+    const double localDurationMs = duration.count() / 1000.0;
+    double maxDurationMs = 0.0;
+    MPI_Reduce(&localDurationMs, &maxDurationMs, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     // ---- Gather full results on rank 0 when they are printed/validated ----
     std::vector<double> allResults;
@@ -441,8 +444,8 @@ int main(int argc, char** argv) {
     }
 
     if (isRoot) {
-        const double secs = std::max(duration.count() / 1e6, 1e-9);
-        printf("Computation time: %.3f ms\n", duration.count() / 1000.0);
+        const double secs = std::max(maxDurationMs / 1000.0, 1e-9);
+        printf("Computation time: %.3f ms\n", maxDurationMs);
         printf("Options per second: %.0f\n", static_cast<double>(numOptions) / secs);
         fflush(stdout);
     }

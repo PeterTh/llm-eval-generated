@@ -527,11 +527,12 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     auto start = std::chrono::high_resolution_clock::now();
     runSimulation(mesh, n_iters, myEnergy, myFlux);
-    MPI_Barrier(MPI_COMM_WORLD);
     auto end = std::chrono::high_resolution_clock::now();
-    const double duration_ms_d =
+    const double local_duration_ms_d =
         std::chrono::duration<double, std::milli>(end - start).count();
-    const long duration_ms = static_cast<long>(duration_ms_d);
+    double duration_ms_d = 0.0;
+    MPI_Reduce(&local_duration_ms_d, &duration_ms_d, 1, MPI_DOUBLE,
+               MPI_MAX, 0, MPI_COMM_WORLD);
 
     // Reassemble the full state on rank 0 (post-timing): one Gatherv of
     // (energy, total_flux) pairs in rank order, then permute each tile's
@@ -591,7 +592,7 @@ int main(int argc, char** argv) {
     }
 
     if (isRoot) {
-        printf("Computation time: %ld ms\n", duration_ms);
+        printf("Computation time: %.6f ms\n", duration_ms_d);
 
         const int n_measured_iters = std::max(n_iters - 1, 1);
         const double time_per_iter = duration_ms_d / n_measured_iters;

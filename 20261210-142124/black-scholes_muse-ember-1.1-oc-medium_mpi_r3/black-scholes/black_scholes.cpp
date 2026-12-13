@@ -264,10 +264,13 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     auto t1 = std::chrono::high_resolution_clock::now();
 
+    auto duration = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0);
+    const double localMs = duration.count() / 1000.0;
+    double maxMs = 0.0;
+    MPI_Reduce(&localMs, &maxMs, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     if (isRoot) {
-        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0);
-        const double secs = duration.count() / 1e6;
-        printf("Computation time: %.3f ms\n", duration.count() / 1000.0);
+        const double secs = maxMs / 1000.0;
+        printf("Computation time: %.3f ms\n", maxMs);
         printf("Options per second: %.0f\n", secs > 0.0 ? numOptions / secs : 0.0);
     }
 

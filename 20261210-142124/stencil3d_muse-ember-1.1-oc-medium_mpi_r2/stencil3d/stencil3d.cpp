@@ -376,6 +376,9 @@ int main(int argc, char** argv) {
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
     // Use a finer-grained duration for the reported throughput.
     double secs = std::chrono::duration<double>(end - start).count();
+    MPI_Allreduce(MPI_IN_PLACE, &secs, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    duration = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::duration<double>(secs));
 
     if (root) {
         printf("Computation time: %ld ms\n", (long)duration.count());

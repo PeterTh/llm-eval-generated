@@ -407,9 +407,11 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     auto end = std::chrono::high_resolution_clock::now();
 
-    const double secs = std::chrono::duration<double>(end - start).count();
+    const double localSecs = std::chrono::duration<double>(end - start).count();
+    double secs = 0.0;
+    MPI_Reduce(&localSecs, &secs, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     const double ms = secs * 1000.0;
-    long long msInt = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+    long long msInt = (long long)ms;
 
     if (localRows) {
         CUDA_CHECK(cudaMemcpyAsync(p_out, d_out, (size_t)localRows * sizeof(double), cudaMemcpyDeviceToHost, stream));

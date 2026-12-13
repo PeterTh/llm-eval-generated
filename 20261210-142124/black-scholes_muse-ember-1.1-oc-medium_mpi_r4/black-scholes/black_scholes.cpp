@@ -219,7 +219,9 @@ int main(int argc, char** argv) {
 
     MPI_Barrier(comm);
     const double end = MPI_Wtime();
-    const double elapsed = end - start;
+    const double localElapsed = end - start;
+    double elapsed = 0.0;
+    MPI_Reduce(&localElapsed, &elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, comm);
 
     if (isRoot) {
         printf("Computation time: %.3f ms\n", elapsed * 1e3);

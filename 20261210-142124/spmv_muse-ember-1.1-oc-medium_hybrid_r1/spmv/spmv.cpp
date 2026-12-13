@@ -434,8 +434,10 @@ int main(int argc, char** argv) {
     cudaDeviceSynchronize();
     MPI_Barrier(MPI_COMM_WORLD);
     const auto t1 = std::chrono::high_resolution_clock::now();
-    const double elapsedMs =
+    const double localElapsedMs =
         std::chrono::duration<double, std::milli>(t1 - t0).count();
+    double elapsedMs = 0.0;
+    MPI_Reduce(&localElapsedMs, &elapsedMs, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     // Copy local result back once (pinned staging for the gather).
     double* h_outPinned = nullptr;

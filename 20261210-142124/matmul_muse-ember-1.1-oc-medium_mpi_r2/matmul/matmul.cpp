@@ -389,7 +389,9 @@ int main(int argc, char** argv) {
 
     MPI_Barrier(MPI_COMM_WORLD);
     const double t1 = MPI_Wtime();
-    const double elapsed = t1 - t0;
+    const double localElapsed = t1 - t0;
+    double elapsed = 0.0;
+    MPI_Reduce(&localElapsed, &elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     if (isRoot) {
         const long long ms = static_cast<long long>(elapsed * 1000.0);

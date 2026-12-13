@@ -392,7 +392,6 @@ int main(int argc, char** argv) {
     }
 
     MPI_Barrier(MPI_COMM_WORLD);
-    const auto end = std::chrono::high_resolution_clock::now();
 
     if (failed) {
         if (isRoot) {
@@ -411,10 +410,15 @@ int main(int argc, char** argv) {
         for (size_t c = gr + 1; c < n; ++c) arow[c] = 0.0;
     }
 
+    const auto end = std::chrono::high_resolution_clock::now();
+    const double localSecs =
+        std::chrono::duration_cast<std::chrono::duration<double>>(end - start)
+            .count();
+    double secs = 0.0;
+    MPI_Reduce(&localSecs, &secs, 1, MPI_DOUBLE, MPI_MAX, 0,
+               MPI_COMM_WORLD);
+
     if (isRoot) {
-        const double secs =
-            std::chrono::duration_cast<std::chrono::duration<double>>(end - start)
-                .count();
         const long long ms = std::llround(secs * 1000.0);
         printf("Computation time: %lld ms\n", ms);
         const double ops = static_cast<double>(n) * n * n / 3.0;

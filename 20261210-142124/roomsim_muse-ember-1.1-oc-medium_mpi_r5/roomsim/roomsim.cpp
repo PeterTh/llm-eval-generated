@@ -1055,9 +1055,13 @@ int main(int argc, char** argv) {
     distDuration = std::chrono::duration_cast<std::chrono::milliseconds>(endDist - startDist).count();
     if (isMainRank()) { printf("Distance computation time: %ld ms\n\n", distDuration); }
 
+    long localDurations[3] = {preDuration, simDuration, distDuration};
+    long globalDurations[3];
+    MPI_Reduce(localDurations, globalDurations, 3, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+
     int exitCode = 0;
     if (isMainRank()) {
-        long totalTime = preDuration + simDuration + distDuration;
+        long totalTime = globalDurations[0] + globalDurations[1] + globalDurations[2];
         printf("Total computation time: %ld ms\n", totalTime);
 
         size_t n = state.numTriangles;

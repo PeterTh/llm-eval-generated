@@ -470,8 +470,11 @@ int main(int argc, char** argv) {
     const double t_end = MPI_Wtime();
     (void)localVol;
 
+    const double local_elapsed = t_end - t_start;
+    double elapsed = 0.0;
+    MPI_Reduce(&local_elapsed, &elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+
     if (is_root) {
-        const double elapsed = t_end - t_start;
         const long ms = static_cast<long>(elapsed * 1000.0);
         printf("Computation time: %ld ms\n", ms);
         double cellUpdates = static_cast<double>(nx * ny * nz) * iterations;

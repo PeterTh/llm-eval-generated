@@ -376,9 +376,10 @@ int main(int argc, char** argv) {
         std::swap(src, dst);
     }
 
-    MPI_Barrier(MPI_COMM_WORLD);
     double t1 = MPI_Wtime();
-    double elapsed = t1 - t0;
+    double localElapsed = t1 - t0;
+    double elapsed = 0.0;
+    MPI_Reduce(&localElapsed, &elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     if (isRoot) {
         long ms = (long)(elapsed * 1000.0);

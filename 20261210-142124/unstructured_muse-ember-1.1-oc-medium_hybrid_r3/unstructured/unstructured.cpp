@@ -656,8 +656,11 @@ int main(int argc, char** argv) {
 
     std::vector<val_t> local_energy, local_flux;
     gpuFinalize(gpu, local_energy, local_flux);
-    const double duration_ms =
+    const double local_duration_ms =
         std::chrono::duration<double, std::milli>(end - start).count();
+    double duration_ms = 0.0;
+    MPI_Reduce(&local_duration_ms, &duration_ms, 1, MPI_DOUBLE, MPI_MAX,
+               0, MPI_COMM_WORLD);
 
     // --- Result hash: per-rank XOR partials (global indices), XOR-reduced.
     // XOR is associative/commutative, so this equals the sequential hash.
