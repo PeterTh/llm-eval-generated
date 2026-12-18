@@ -1332,29 +1332,6 @@ void initializeSimulation(SimulationState& state, int subdivisions, size_t times
     size_t rowEnd = (size_t)(g_rank + 1) * N / (size_t)g_size;
     state.rowRows = rowEnd - state.rowStart;
 
-    // Prefix count of non-culled (consumes RNG) pairs, computed once on root
-    // with OpenMP and broadcast so every rank can reproduce the exact stream.
-    state.rowPrefix.resize(N + 1, 0);
-    if (g_rank == 0) {
-        std::vector<int> counts(N, 0);
-        #pragma omp parallel for schedule(static)
-        for (long long ii = 0; ii < (long long)N; ++ii) {
-            const Vec3 ni = state.triangles[(size_t)ii]._normal;
-            int c = 0;
-            for (size_t j = 0; j < N; ++j) {
-                if (ni.dot(state.triangles[j]._normal) <= 0.99f) ++c;
-            }
-            counts[(size_t)ii] = c;
-        }
-        uint64_t acc = 0;
-        state.rowPrefix[0] = 0;
-        for (size_t i = 0; i < N; ++i) {
-            acc += static_cast<uint64_t>(counts[i]);
-            state.rowPrefix[i + 1] = acc;
-        }
-    }
-    MPI_Bcast(state.rowPrefix.data(), static_cast<int>(N + 1), MPI_UINT64_T, 0, MPI_COMM_WORLD);
-
     // Host distance arrays
     state.distances.resize(N, ZERO);
     state.localDistances.resize(state.rowRows, ZERO);
@@ -1908,6 +1885,30 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     auto startPre = std::chrono::high_resolution_clock::now();
 
+    const size_t N = state.numTriangles;
+    // Prefix count of non-culled (consumes RNG) pairs, computed once on root
+    // with OpenMP and broadcast so every rank can reproduce the exact stream.
+    state.rowPrefix.resize(N + 1, 0);
+    if (g_rank == 0) {
+        std::vector<int> counts(N, 0);
+        #pragma omp parallel for schedule(static)
+        for (long long ii = 0; ii < (long long)N; ++ii) {
+            const Vec3 ni = state.triangles[(size_t)ii]._normal;
+            int c = 0;
+            for (size_t j = 0; j < N; ++j) {
+                if (ni.dot(state.triangles[j]._normal) <= 0.99f) ++c;
+            }
+            counts[(size_t)ii] = c;
+        }
+        uint64_t acc = 0;
+        state.rowPrefix[0] = 0;
+        for (size_t i = 0; i < N; ++i) {
+            acc += static_cast<uint64_t>(counts[i]);
+            state.rowPrefix[i + 1] = acc;
+        }
+    }
+    MPI_Bcast(state.rowPrefix.data(), static_cast<int>(N + 1), MPI_UINT64_T, 0, MPI_COMM_WORLD);
+
     computeTimeDelays(state);
     MPI_Barrier(MPI_COMM_WORLD);
     computeFormFactors(state);
@@ -1948,6 +1949,7 @@ int main(int argc, char** argv) {
 
     // Total time
     long totalTime = preDuration + simDuration + distDuration;
+    MPI_Allreduce(MPI_IN_PLACE, &totalTime, 1, MPI_LONG, MPI_MAX, MPI_COMM_WORLD);
     printf("Total computation time: %ld ms\n", totalTime);
 
     // Performance metrics

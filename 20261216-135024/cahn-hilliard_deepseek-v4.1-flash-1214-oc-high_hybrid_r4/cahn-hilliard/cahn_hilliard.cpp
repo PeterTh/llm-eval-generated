@@ -380,7 +380,10 @@ int main(int argc, char** argv) {
     if (local_nz > 0) CUDA_CHECK(cudaDeviceSynchronize());
     MPI_Barrier(MPI_COMM_WORLD);
     const double t1 = MPI_Wtime();
-    const long duration = static_cast<long>((t1 - t0) * 1000.0);
+    const double localDuration = (t1 - t0) * 1000.0;
+    double maxDuration = 0.0;
+    MPI_Reduce(&localDuration, &maxDuration, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    const long duration = static_cast<long>(maxDuration);
 
     if (rank == 0) {
         printf("Computation time: %ld ms\n", duration);

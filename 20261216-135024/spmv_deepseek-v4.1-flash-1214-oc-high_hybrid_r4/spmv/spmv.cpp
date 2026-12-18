@@ -462,15 +462,16 @@ int main(int argc, char** argv) {
     cudaFree(d_out);
     MPI_Comm_free(&nodeComm);
 
-    auto durationUs = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
+    double localDurationMs = std::chrono::duration<double, std::milli>(end - start).count();
+    double durationMs = 0.0;
+    MPI_Reduce(&localDurationMs, &durationMs, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     if (rank == 0) {
-        double durationMs = durationUs / 1000.0;
-        double durationSec = durationUs / 1e6;
+        double durationSec = durationMs / 1000.0;
         if (durationSec <= 0.0) {
             durationSec = 1e-9;
         }
 
-        printf("Computation time: %ld ms\n", static_cast<long>(durationUs / 1000));
+        printf("Computation time: %ld ms\n", static_cast<long>(durationMs));
         const double gflops = (2.0 * nItems * iterations) / durationSec / 1e9;
         const double avgTime = durationMs / static_cast<double>(iterations);
         printf("Average time per iteration: %.3f ms\n", avgTime);

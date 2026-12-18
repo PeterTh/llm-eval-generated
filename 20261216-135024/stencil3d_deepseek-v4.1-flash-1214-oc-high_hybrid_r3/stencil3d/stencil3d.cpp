@@ -260,8 +260,11 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (active) cudaStreamSynchronize(stream);
     MPI_Barrier(MPI_COMM_WORLD);
-    const double endTime = MPI_Wtime();
+    const double localDurationSec = MPI_Wtime() - startTime;
+    double durationSec = 0.0;
+    MPI_Reduce(&localDurationSec, &durationSec, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     const int finalBuf = iterations & 1;
     std::vector<Real> localFinal;
@@ -294,7 +297,6 @@ int main(int argc, char** argv) {
 
     int exitCode = 0;
     if (rank == 0) {
-        const double durationSec = endTime - startTime;
         const long durationMs = (long)(durationSec * 1000.0);
         printf("Computation time: %ld ms\n", durationMs);
 

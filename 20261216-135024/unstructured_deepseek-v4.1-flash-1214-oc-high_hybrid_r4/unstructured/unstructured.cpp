@@ -354,8 +354,7 @@ int main(int argc, char** argv) {
     }
 
     MPI_Barrier(MPI_COMM_WORLD);
-    std::chrono::high_resolution_clock::time_point start;
-    if (rank == 0) start = std::chrono::high_resolution_clock::now();
+    auto start = std::chrono::high_resolution_clock::now();
 
     for (int iter = 0; iter < n_iters; ++iter) {
         if (n_rows > 0) {
@@ -407,11 +406,11 @@ int main(int argc, char** argv) {
         cudaDeviceSynchronize();
     }
 
-    MPI_Barrier(MPI_COMM_WORLD);
+    auto end = std::chrono::high_resolution_clock::now();
+    long local_duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
     long duration_ms = 0;
+    MPI_Reduce(&local_duration_ms, &duration_ms, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
     if (rank == 0) {
-        auto end = std::chrono::high_resolution_clock::now();
-        duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
         printf("Computation time: %ld ms\n", duration_ms);
 
         const int n_measured_iters = std::max(n_iters - 1, 1);

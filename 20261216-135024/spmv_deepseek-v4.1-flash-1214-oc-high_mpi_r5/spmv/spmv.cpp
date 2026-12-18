@@ -373,6 +373,9 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     auto end = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+    long durationMs = duration.count();
+    MPI_Allreduce(MPI_IN_PLACE, &durationMs, 1, MPI_LONG, MPI_MAX, MPI_COMM_WORLD);
+    duration = std::chrono::milliseconds(durationMs);
 
     // Prepare gather metadata for assembling the global output vector on rank 0
     std::vector<int> counts(size);

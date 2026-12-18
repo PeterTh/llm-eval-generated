@@ -237,7 +237,10 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     double endTime = MPI_Wtime();
 
-    long long durationMs = static_cast<long long>((endTime - startTime) * 1000.0);
+    double localElapsed = endTime - startTime;
+    double maxElapsed = 0.0;
+    MPI_Reduce(&localElapsed, &maxElapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    long long durationMs = static_cast<long long>(maxElapsed * 1000.0);
 
     if (rank == 0) {
         printf("Computation time: %lld ms\n", durationMs);

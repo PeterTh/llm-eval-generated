@@ -250,8 +250,12 @@ int main(int argc, char** argv) {
     auto endTime = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime);
 
+    long localMilliseconds = duration.count();
+    long maxMilliseconds = 0;
+    MPI_Reduce(&localMilliseconds, &maxMilliseconds, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+
     if (isRoot) {
-        printf("Simulation time: %ld ms\n", duration.count());
+        printf("Simulation time: %ld ms\n", maxMilliseconds);
     }
 
     // Print results for external validation

@@ -287,12 +287,15 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     const auto end = std::chrono::high_resolution_clock::now();
     const auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+    const long localTimeMs = duration.count();
+    long maxTimeMs = 0;
+    MPI_Reduce(&localTimeMs, &maxTimeMs, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
 
     int exitCode = 0;
     if (isRoot) {
-        printf("Computation time: %ld ms\n", duration.count());
+        printf("Computation time: %ld ms\n", maxTimeMs);
 
-        const double gflops = (2.0 * N * N * N) / (duration.count() / 1000.0) / 1e9;
+        const double gflops = (2.0 * N * N * N) / (maxTimeMs / 1000.0) / 1e9;
         printf("Performance: %.3f GFLOPS\n", gflops);
     }
 

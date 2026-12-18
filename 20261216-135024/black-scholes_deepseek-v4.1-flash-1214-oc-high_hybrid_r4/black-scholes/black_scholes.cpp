@@ -402,11 +402,15 @@ int main(int argc, char** argv) {
                 MPI_DOUBLE, 0, MPI_COMM_WORLD);
 
     auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+    const long long localDurationUs = static_cast<long long>(
+        std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
+    long long maxDurationUs = 0;
+    MPI_Reduce(&localDurationUs, &maxDurationUs, 1, MPI_LONG_LONG_INT,
+               MPI_MAX, 0, MPI_COMM_WORLD);
 
     if (rank == 0) {
-        printf("Computation time: %.3f ms\n", duration.count() / 1000.0);
-        const double seconds = duration.count() / 1e6;
+        printf("Computation time: %.3f ms\n", maxDurationUs / 1000.0);
+        const double seconds = maxDurationUs / 1e6;
         printf("Options per second: %.0f\n", seconds > 0.0 ? numOptions / seconds : 0.0);
 
         // Print results for external validation

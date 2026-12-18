@@ -378,8 +378,13 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
     double end_time = MPI_Wtime();
 
+    const double local_elapsed = end_time - start_time;
+    double max_elapsed = 0.0;
+    MPI_Reduce(&local_elapsed, &max_elapsed, 1, MPI_DOUBLE, MPI_MAX, 0,
+               MPI_COMM_WORLD);
+
     if (rank == 0) {
-        const long duration_ms = static_cast<long>((end_time - start_time) * 1000.0);
+        const long duration_ms = static_cast<long>(max_elapsed * 1000.0);
         printf("Computation time: %ld ms\n", duration_ms);
 
         // Calculate performance metrics

@@ -420,8 +420,11 @@ int main(int argc, char** argv) {
     cudaFree(d_vec);
     cudaFree(d_out);
 
+    const double localDurationUs = std::chrono::duration<double, std::micro>(end - start).count();
+    double durationUs = 0.0;
+    MPI_Reduce(&localDurationUs, &durationUs, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+
     if (rank == 0) {
-        const auto durationUs = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
         const long long durationMs = static_cast<long long>(durationUs / 1000);
         printf("Computation time: %lld ms\n", durationMs);
 

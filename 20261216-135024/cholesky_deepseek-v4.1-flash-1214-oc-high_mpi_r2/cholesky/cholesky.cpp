@@ -257,10 +257,6 @@ int main(int argc, char** argv) {
 
     bool success = choleskyDecomposition(localA, localRows, n, rank, size, MPI_COMM_WORLD);
 
-    MPI_Barrier(MPI_COMM_WORLD);
-    auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
-
     if (!success) {
         if (rank == 0) printf("Cholesky decomposition failed\n");
         MPI_Finalize();
@@ -275,6 +271,10 @@ int main(int argc, char** argv) {
             row[j] = 0.0;
         }
     }
+
+    MPI_Barrier(MPI_COMM_WORLD);
+    auto end = std::chrono::high_resolution_clock::now();
+    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
 
     if (rank == 0) {
         printf("Computation time: %ld ms\n", duration.count());

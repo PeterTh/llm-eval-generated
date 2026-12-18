@@ -429,7 +429,8 @@ int main(int argc, char** argv) {
     auto end = std::chrono::high_resolution_clock::now();
     auto durationUs = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
     auto durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
-    const double durationMsDouble = static_cast<double>(durationUs.count()) / 1000.0;
+    double durationMsDouble = static_cast<double>(durationUs.count()) / 1000.0;
+    MPI_Allreduce(MPI_IN_PLACE, &durationMsDouble, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
 
     // Copy local results back and gather on rank 0
     if (localRows > 0) {
@@ -458,7 +459,7 @@ int main(int argc, char** argv) {
 
     int exitCode = 0;
     if (rank == 0) {
-        printf("Computation time: %ld ms\n", static_cast<long>(durationMs.count()));
+        printf("Computation time: %ld ms\n", static_cast<long>(durationMsDouble));
 
         // Calculate performance metrics
         const double gflops =

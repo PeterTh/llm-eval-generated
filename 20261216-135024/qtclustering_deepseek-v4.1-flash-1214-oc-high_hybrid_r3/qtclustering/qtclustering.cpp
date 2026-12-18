@@ -844,21 +844,24 @@ int main(int argc, char** argv) {
     generateSyntheticData(points, num_points);
 
     GpuContext gpu;
+    MPI_Barrier(MPI_COMM_WORLD);
+    const auto cluster_start = std::chrono::high_resolution_clock::now();
     initGpu(gpu, points, num_points, localRank);
     setupCpuAffinityAndThreads(localRank, std::max(1, localSize),
                                gpu.available ? 8 : 32);
 
-    MPI_Barrier(MPI_COMM_WORLD);
-    std::chrono::high_resolution_clock::time_point cluster_start;
-    if (worldRank == 0) cluster_start = std::chrono::high_resolution_clock::now();
-
     const std::vector<Cluster> clusters =
         qtClustering(points, threshold, gpu, worldRank, worldSize);
 
+    const auto cluster_end = std::chrono::high_resolution_clock::now();
+    const long local_cluster_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        cluster_end - cluster_start).count();
+    long max_cluster_ms = 0;
+    MPI_Reduce(&local_cluster_ms, &max_cluster_ms, 1, MPI_LONG, MPI_MAX,
+               0, MPI_COMM_WORLD);
+
     if (worldRank == 0) {
-        auto cluster_end = std::chrono::high_resolution_clock::now();
-        auto cluster_time = std::chrono::duration_cast<std::chrono::milliseconds>(
-            cluster_end - cluster_start);
+        const auto cluster_time = std::chrono::milliseconds(max_cluster_ms);
 
         printf("Clustering time: %ld ms\n", cluster_time.count());
         printf("Clusters found: %zu\n", clusters.size());

@@ -257,9 +257,11 @@ int main(int argc, char** argv) {
     }
     if (local_nz > 0) cudaDeviceSynchronize();
 
-    MPI_Barrier(MPI_COMM_WORLD);
     auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+    long local_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+    long max_ms = 0;
+    MPI_Reduce(&local_ms, &max_ms, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+    auto duration = std::chrono::milliseconds(max_ms);
 
     if (rank == 0) {
         printf("Computation time: %ld ms\n", duration.count());

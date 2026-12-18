@@ -414,14 +414,17 @@ int main(int argc, char** argv) {
 
     auto end = std::chrono::high_resolution_clock::now();
 
+    const double localDurationMs =
+        std::chrono::duration_cast<std::chrono::microseconds>(end - start).count() / 1000.0;
+    double maxDurationMs = 0.0;
+    MPI_Reduce(&localDurationMs, &maxDurationMs, 1, MPI_DOUBLE, MPI_MAX,
+               0, MPI_COMM_WORLD);
+
     int exitCode = 0;
     if (rank == 0) {
-        auto duration =
-            std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-
-        printf("Computation time: %.3f ms\n", duration.count() / 1000.0);
+        printf("Computation time: %.3f ms\n", maxDurationMs);
         printf("Options per second: %.0f\n",
-               static_cast<double>(numOptions) / (duration.count() / 1e6));
+               static_cast<double>(numOptions) / (maxDurationMs / 1000.0));
 
         // Print results for external validation
         if (printResults) {

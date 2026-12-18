@@ -421,6 +421,9 @@ int main(int argc, char** argv) {
 
     MPI_Barrier(MPI_COMM_WORLD);
     const double t1 = MPI_Wtime();
+    const double local_elapsed = t1 - t0;
+    double max_elapsed = 0.0;
+    MPI_Reduce(&local_elapsed, &max_elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     // Bring final local results to host
     std::vector<val_t> local_energy(n_local);
@@ -456,7 +459,7 @@ int main(int argc, char** argv) {
     const uint64_t hash = static_cast<uint64_t>(global_hash);
 
     if (rank == 0) {
-        const double duration_ms_d = (t1 - t0) * 1000.0;
+        const double duration_ms_d = max_elapsed * 1000.0;
         const long long duration_ms = static_cast<long long>(duration_ms_d);
         printf("Computation time: %lld ms\n", duration_ms);
 

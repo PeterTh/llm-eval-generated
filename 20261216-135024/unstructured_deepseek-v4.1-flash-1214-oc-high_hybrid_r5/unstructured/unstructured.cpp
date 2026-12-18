@@ -352,10 +352,13 @@ long long runSimulation(World& world, const int n_iters) {
         }
     }
 
+    if (active) checkCuda(cudaDeviceSynchronize());
     MPI_Barrier(MPI_COMM_WORLD);
     auto end = std::chrono::high_resolution_clock::now();
-    const long long duration_ms =
+    long long duration_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+    MPI_Allreduce(MPI_IN_PLACE, &duration_ms, 1, MPI_LONG_LONG_INT,
+                  MPI_MAX, MPI_COMM_WORLD);
 
     if (active) {
         local_energy.resize(local_n);

@@ -385,7 +385,9 @@ int main(int argc, char** argv) {
 
     MPI_Barrier(MPI_COMM_WORLD);
     const double end = MPI_Wtime();
-    const double duration = end - start;
+    const double localDuration = end - start;
+    double duration = 0.0;
+    MPI_Reduce(&localDuration, &duration, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     std::vector<int> recvCounts(nprocs);
     std::vector<int> displs(nprocs);
