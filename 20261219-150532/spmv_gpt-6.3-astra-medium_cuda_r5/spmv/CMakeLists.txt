@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.24)
+
+# CUDA 12.0 through 12.3 require GCC 12 or earlier on Linux.
+if(NOT DEFINED CMAKE_CUDA_HOST_COMPILER AND NOT DEFINED ENV{CUDAHOSTCXX})
+    find_program(NVCC_EXECUTABLE nvcc)
+    if(NVCC_EXECUTABLE)
+        execute_process(COMMAND ${NVCC_EXECUTABLE} --version OUTPUT_VARIABLE NVCC_VERSION)
+        if(NVCC_VERSION MATCHES "release 12\\.[0-3],")
+            find_program(GCC12 g++-12)
+            if(GCC12)
+                set(CMAKE_CUDA_HOST_COMPILER "${GCC12}")
+            endif()
+        endif()
+    endif()
+endif()
+
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
+    set(CMAKE_CUDA_ARCHITECTURES native)
+endif()
+project(spmv_benchmark LANGUAGES CXX CUDA)
+
+set_source_files_properties(spmv.cpp PROPERTIES LANGUAGE CUDA)
+add_executable(spmv spmv.cpp)
+set_target_properties(spmv PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+target_compile_options(spmv PRIVATE -O3 -Xcompiler=-Wall,-Wextra)
+target_link_libraries(spmv PRIVATE m)

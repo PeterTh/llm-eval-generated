@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.20)
+project(nbody_benchmark LANGUAGES CXX)
+
+# Prefer the active toolkit over a potentially older distribution wrapper.
+if(NOT CMAKE_CUDA_COMPILER AND NOT DEFINED ENV{CUDACXX} AND EXISTS "/usr/local/cuda/bin/nvcc")
+    set(CMAKE_CUDA_COMPILER "/usr/local/cuda/bin/nvcc")
+endif()
+if(NOT CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
+    set(use_detected_arch ON)
+endif()
+enable_language(CUDA)
+if(use_detected_arch AND CMAKE_CUDA_ARCHITECTURES_NATIVE)
+    set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA architectures" FORCE)
+endif()
+find_package(MPI REQUIRED COMPONENTS CXX)
+find_package(OpenMP REQUIRED COMPONENTS CXX)
+
+set_source_files_properties(nbody.cpp PROPERTIES LANGUAGE CUDA)
+add_executable(nbody nbody.cpp)
+set_target_properties(nbody PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+target_compile_definitions(nbody PRIVATE OMPI_SKIP_MPICXX MPICH_SKIP_MPICXX)
+target_compile_options(nbody PRIVATE -O3 -Xcompiler=${OpenMP_CXX_FLAGS})
+target_link_libraries(nbody PRIVATE MPI::MPI_CXX OpenMP::OpenMP_CXX m)

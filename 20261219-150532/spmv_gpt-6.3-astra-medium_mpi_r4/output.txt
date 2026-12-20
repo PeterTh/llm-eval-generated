@@ -1,0 +1,1141 @@
+Reading additional input from stdin...
+OpenAI Codex v0.171.0
+--------
+workdir: /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: danger-full-access
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a290e0-0d66-7d51-85af-983f547d6278
+--------
+user
+Parallelize the spmv benchmark code found in ./spmv/ with MPI for distributed memory cluster parallelism. The program should be optimized for maximum performance and parallel scalability, while maintaining correctness and equivalent semantics to the original code. Change the code in the existing files only, and do not change the executable name; do not create new files. Update CMakeLists as needed. The resulting program should unconditionally use the specified parallelization approach. Use no new external dependencies. 
+codex
+I’ll inspect the benchmark and build files, then implement MPI parallelism and compare the results with the original program across several rank counts.
+exec
+/bin/bash -lc 'ls -la; ls -la spmv; git status --short; which mpicxx mpirun; find . -name AGENTS.md' in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 0ms:
+total 8
+drwxrwxrwx 4 nobody  nogroup   50 Dec 20 01:35 .
+drwx------ 3 llmtest users   4096 Dec 20 01:35 ..
+drwxrwxrwx 2 nobody  nogroup   48 Dec 20 01:35 common
+-rw-r--r-- 1 llmtest users   1031 Dec 20 01:35 output.txt
+drwxrwxrwx 2 nobody  nogroup   44 Dec 20 01:35 spmv
+total 16
+drwxrwxrwx 2 nobody nogroup   44 Dec 20 01:35 .
+drwxrwxrwx 4 nobody nogroup   50 Dec 20 01:35 ..
+-rwxrwxrwx 1 nobody nogroup  300 Dec 20 01:35 CMakeLists.txt
+-rwxrwxrwx 1 nobody nogroup 9869 Dec 20 01:35 spmv.cpp
+fatal: not a git repository (or any parent up to mount point /home/llmtest/evals/20261219-150532)
+Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).
+/usr/bin/mpicxx
+/usr/bin/mpirun
+
+exec
+/bin/bash -lc 'cat spmv/*; cat output.txt; ls common; mpirun --version | head' in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 0ms:
+cmake_minimum_required(VERSION 3.10)
+project(spmv_benchmark)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_executable(spmv spmv.cpp)
+
+# Enable optimizations
+target_compile_options(spmv PRIVATE -O3 -march=native -Wall -Wextra)
+
+# Link math library
+target_link_libraries(spmv m)
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include "../common/results_output.hpp"
+
+using index_t = uint32_t;
+
+// Constants
+constexpr double MAX_RELATIVE_ERROR = 0.02;
+
+// ****************************************************************************
+// Function: fill
+//
+// Purpose:
+//   Initialize array with random values
+//
+// Arguments:
+//   A: pointer to the array to initialize
+//   n: number of elements in the array
+//   maxVal: specifies range of random values [0, maxVal]
+//
+// ****************************************************************************
+void fill(double* A, const index_t n, const double maxVal) {
+    for (index_t i = 0; i < n; ++i) {
+        A[i] = maxVal * (rand() / (static_cast<double>(RAND_MAX) + 1.0));
+    }
+}
+
+// ****************************************************************************
+// Function: initRandomMatrix
+//
+// Purpose:
+//   Assigns random positions to a given number of elements in a square
+//   matrix. The function encodes these positions in compressed sparse
+//   row (CSR) format.
+//
+// Arguments:
+//   cols:          array for column indexes of elements (size should be = n)
+//   rowDelimiters: array of size dim+1 holding indices to rows;
+//                  last element is the index one past the last element
+//   n:             number of nonzero elements
+//   dim:           number of rows/columns in the matrix
+//
+// ****************************************************************************
+void initRandomMatrix(index_t* cols, index_t* rowDelimiters, const index_t n, const index_t dim) {
+    index_t nnzAssigned = 0;
+
+    // Figure out the probability that a nonzero should be assigned
+    double prob = static_cast<double>(n) / (static_cast<double>(dim) * static_cast<double>(dim));
+
+    // Seed random number generator
+    srand(8675309);
+
+    // Randomly decide whether entry i,j gets a value, but ensure n values are assigned
+    bool fillRemaining = false;
+    for (index_t i = 0; i < dim; ++i) {
+        rowDelimiters[i] = nnzAssigned;
+        for (index_t j = 0; j < dim; ++j) {
+            index_t numEntriesLeft = (dim * dim) - ((i * dim) + j);
+            index_t needToAssign = n - nnzAssigned;
+            if (numEntriesLeft <= needToAssign) {
+                fillRemaining = true;
+            }
+            double randVal = static_cast<double>(rand()) / RAND_MAX;
+            if ((nnzAssigned < n && randVal <= prob) || fillRemaining) {
+                // Assign (i,j) a value
+                cols[nnzAssigned] = j;
+                nnzAssigned++;
+            }
+        }
+    }
+    // Convention: put the number of non-zeroes at the end of the row delimiters array
+    rowDelimiters[dim] = n;
+}
+
+// ****************************************************************************
+// Function: spmvCpu
+//
+// Purpose:
+//   Computes sparse matrix-vector multiplication using CSR format
+//
+// Arguments:
+//   val: array holding the non-zero values for the matrix
+//   cols: array of column indices for each element
+//   rowDelimiters: array of size dim+1 holding indices to rows;
+//                  last element is the index one past the last element
+//   vec: dense vector of size dim to be used for multiplication
+//   dim: number of rows/columns in the matrix
+//   out: output - result from the spmv calculation
+//
+// ****************************************************************************
+void spmvCpu(const double* val, const index_t* cols, const index_t* rowDelimiters,
+             const double* vec, const index_t dim, double* out) {
+    for (index_t i = 0; i < dim; ++i) {
+        double t = 0.0;
+        for (index_t j = rowDelimiters[i]; j < rowDelimiters[i + 1]; ++j) {
+            const auto col = cols[j];
+            t += val[j] * vec[col];
+        }
+        out[i] = t;
+    }
+}
+
+// ****************************************************************************
+// Function: verifyResults
+//
+// Purpose:
+//   Verifies correctness of results by comparing to reference solution
+//
+// Arguments:
+//   reference: array holding the reference result vector
+//   result: array holding the result vector to verify
+//   size: number of elements per vector
+//
+// ****************************************************************************
+bool verifyResults(const double* reference, const double* result, const index_t size) {
+    for (index_t i = 0; i < size; ++i) {
+        const double ref = reference[i];
+        const double res = result[i];
+        if (std::abs(ref) < 1e-10) {
+            // For very small values, check absolute error
+            if (std::abs(res) > MAX_RELATIVE_ERROR) {
+                printf("Validation failed at index %u: reference %.10e, got %.10e\n", i, ref, res);
+                return false;
+            }
+        } else {
+            // Check relative error
+            const double relError = std::abs((res - ref) / ref);
+            if (relError > MAX_RELATIVE_ERROR) {
+                printf("Validation failed at index %u: reference %.10e, got %.10e (rel error: %.10e)\n",
+                       i, ref, res, relError);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void printUsage(const char* progName) {
+    printf("Usage: %s [options]\n", progName);
+    printf("Options:\n");
+    printf("  -n <num>     Number of rows/columns in the matrix (default: 1024)\n");
+    printf("  -s <num>     Sparsity: 1 out of N entries is non-zero (default: 10)\n");
+    printf("  -i <num>     Number of iterations (default: 10)\n");
+    printf("  -m <val>     Maximum value for matrix and vector elements (default: 1.0)\n");
+    printf("  -v           Enable validation\n");
+    printf("  -r           Print results for external validation\n");
+    printf("  -h           Show this help message\n");
+}
+
+int main(int argc, char** argv) {
+    index_t numRows = 1024;
+    index_t sparsity = 10;
+    index_t iterations = 10;
+    double maxVal = 1.0;
+    bool validate = false;
+    bool printResults = false;
+
+    // Parse command line arguments
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "-n") == 0 && i + 1 < argc) {
+            numRows = static_cast<index_t>(atoi(argv[++i]));
+        } else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
+            sparsity = static_cast<index_t>(atoi(argv[++i]));
+        } else if (strcmp(argv[i], "-i") == 0 && i + 1 < argc) {
+            iterations = static_cast<index_t>(atoi(argv[++i]));
+        } else if (strcmp(argv[i], "-m") == 0 && i + 1 < argc) {
+            maxVal = atof(argv[++i]);
+        } else if (strcmp(argv[i], "-v") == 0) {
+            validate = true;
+        } else if (strcmp(argv[i], "-r") == 0) {
+            printResults = true;
+        } else if (strcmp(argv[i], "-h") == 0) {
+            printUsage(argv[0]);
+            return 0;
+        } else {
+            printf("Unknown option: %s\n", argv[i]);
+            printUsage(argv[0]);
+            return 1;
+        }
+    }
+
+    // Calculate number of non-zero elements
+    const index_t nItems = (numRows * numRows) / sparsity;
+
+    printf("Sparse Matrix-Vector Multiplication (SpMV) Benchmark\n");
+    printf("Matrix size: %u x %u\n", numRows, numRows);
+    printf("Sparsity: 1 out of %u entries is non-zero\n", sparsity);
+    printf("Non-zero elements: %u (%.2f%% sparse)\n", 
+           nItems, 100.0 * (1.0 - static_cast<double>(nItems) / (numRows * numRows)));
+    printf("Iterations: %u\n", iterations);
+    printf("Max value: %.2f\n", maxVal);
+    printf("Validation: %s\n", validate ? "enabled" : "disabled");
+
+    // Allocate and initialize data structures
+    std::vector<double> h_val(nItems);                  // Non-zero values
+    std::vector<index_t> h_cols(nItems);                // Column indices
+    std::vector<index_t> h_rowDelimiters(numRows + 1);  // Row delimiters
+    std::vector<double> h_vec(numRows);                 // Dense vector
+    std::vector<double> h_out(numRows);                 // Output vector
+
+    printf("Initializing data structures...\n");
+    fill(h_vec.data(), numRows, maxVal);
+    fill(h_val.data(), nItems, maxVal);
+    initRandomMatrix(h_cols.data(), h_rowDelimiters.data(), nItems, numRows);
+
+    // For validation, compute reference solution
+    std::vector<double> h_reference;
+    if (validate) {
+        printf("Computing reference solution...\n");
+        h_reference.resize(numRows);
+        spmvCpu(h_val.data(), h_cols.data(), h_rowDelimiters.data(), 
+                h_vec.data(), numRows, h_reference.data());
+    }
+
+    // Perform SpMV computation
+    printf("Computing SpMV...\n");
+    auto start = std::chrono::high_resolution_clock::now();
+
+    for (index_t iter = 0; iter < iterations; ++iter) {
+        spmvCpu(h_val.data(), h_cols.data(), h_rowDelimiters.data(),
+                h_vec.data(), numRows, h_out.data());
+    }
+
+    auto end = std::chrono::high_resolution_clock::now();
+    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+
+    printf("Computation time: %ld ms\n", duration.count());
+    
+    // Calculate performance metrics
+    const double gflops = (2.0 * nItems * iterations) / (duration.count() / 1000.0) / 1e9;
+    const double avgTime = duration.count() / static_cast<double>(iterations);
+    
+    printf("Average time per iteration: %.3f ms\n", avgTime);
+    printf("Performance: %.3f GFLOPS\n", gflops);
+    
+    // Print results for external validation
+    if (printResults) {
+        print_results(h_out, "OutputVector");
+    }
+
+    // Validation
+    if (validate) {
+        printf("Validating result...\n");
+        const bool valid = verifyResults(h_reference.data(), h_out.data(), numRows);
+
+        if (valid) {
+            printf("Validation: PASSED\n");
+            return 0;
+        } else {
+            printf("Validation: FAILED\n");
+            return 1;
+        }
+    }
+
+    return 0;
+}
+Reading additional input from stdin...
+OpenAI Codex v0.171.0
+--------
+workdir: /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: danger-full-access
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a290e0-0d66-7d51-85af-983f547d6278
+--------
+user
+Parallelize the spmv benchmark code found in ./spmv/ with MPI for distributed memory cluster parallelism. The program should be optimized for maximum performance and parallel scalability, while maintaining correctness and equivalent semantics to the original code. Change the code in the existing files only, and do not change the executable name; do not create new files. Update CMakeLists as needed. The resulting program should unconditionally use the specified parallelization approach. Use no new external dependencies. 
+codex
+I’ll inspect the benchmark and build files, then implement MPI parallelism and compare the results with the original program across several rank counts.
+exec
+/bin/bash -lc 'ls -la; ls -la spmv; git status --short; which mpicxx mpirun; find . -name AGENTS.md' in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 0ms:
+total 8
+drwxrwxrwx 4 nobody  nogroup   50 Dec 20 01:35 .
+drwx------ 3 llmtest users   4096 Dec 20 01:35 ..
+drwxrwxrwx 2 nobody  nogroup   48 Dec 20 01:35 common
+-rw-r--r-- 1 llmtest users   1031 Dec 20 01:35 output.txt
+drwxrwxrwx 2 nobody  nogroup   44 Dec 20 01:35 spmv
+total 16
+drwxrwxrwx 2 nobody nogroup   44 Dec 20 01:35 .
+drwxrwxrwx 4 nobody nogroup   50 Dec 20 01:35 ..
+-rwxrwxrwx 1 nobody nogroup  300 Dec 20 01:35 CMakeLists.txt
+-rwxrwxrwx 1 nobody nogroup 9869 Dec 20 01:35 spmv.cpp
+fatal: not a git repository (or any parent up to mount point /home/llmtest/evals/20261219-150532)
+Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).
+/usr/bin/mpicxx
+/usr/bin/mpirun
+
+hash.hpp
+results_output.hpp
+mpirun (Open MPI) 4.1.6
+
+Report bugs to http://www.open-mpi.org/community/help/
+
+exec
+/bin/bash -lc 'cat common/results_output.hpp; ldd --version | head -1; nproc; build=$(mktemp -d); echo "$build"; g++ -O3 -march=native -std=c++20 spmv/spmv.cpp -o "$build/original"' in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 2103ms:
+#pragma once
+
+#include <algorithm>
+#include <cinttypes>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+#include "hash.hpp"
+
+// Kahan summation for numerically stable sum
+template <typename T>
+T kahan_sum(const std::vector<T>& data) {
+    T sum = 0.0;
+    T c = 0.0;
+    for (const auto& val : data) {
+        T y = val - c;
+        T t = sum + y;
+        c = (t - sum) - y;
+        sum = t;
+    }
+    return sum;
+}
+
+// Print results for floating-point arrays
+template <typename T>
+void print_results(const std::vector<T>& data, const char* name = "Result") {
+    if (data.empty()) {
+        printf("=== RESULTS ===\n");
+        printf("Name: %s\n", name);
+        printf("Elements: 0\n");
+        printf("=== END RESULTS ===\n");
+        return;
+    }
+
+    const size_t N = data.size();
+    
+    // Compute statistics
+    T sum = kahan_sum(data);
+    T min_val = data[0];
+    T max_val = data[0];
+    for (const auto& val : data) {
+        min_val = std::min(min_val, val);
+        max_val = std::max(max_val, val);
+    }
+    
+    // Compute hash
+    hash h;
+    for (const auto& val : data) {
+        h.add(val);
+    }
+    
+    // Sample indices: 0, N/4, N/2, 3N/4, N-1
+    size_t indices[5] = {0, N/4, N/2, 3*N/4, N-1};
+    
+    printf("=== RESULTS ===\n");
+    printf("Name: %s\n", name);
+    printf("Elements: %zu\n", N);
+    printf("Sum: %.17e\n", static_cast<double>(sum));
+    printf("Min: %.17e\n", static_cast<double>(min_val));
+    printf("Max: %.17e\n", static_cast<double>(max_val));
+    for (int i = 0; i < 5; ++i) {
+        printf("Sample[%zu]: %.17e\n", indices[i], static_cast<double>(data[indices[i]]));
+    }
+    printf("Hash: %016" PRIx64 "\n", h.get());
+    printf("=== END RESULTS ===\n");
+}
+
+// Print results for integer arrays (uses exact hash comparison)
+template <typename T>
+void print_results_int(const std::vector<T>& data, const char* name = "Result") {
+    if (data.empty()) {
+        printf("=== RESULTS ===\n");
+        printf("Name: %s\n", name);
+        printf("Elements: 0\n");
+        printf("=== END RESULTS ===\n");
+        return;
+    }
+
+    const size_t N = data.size();
+    
+    // Compute hash
+    hash h;
+    for (const auto& val : data) {
+        h.add(val);
+    }
+    
+    // Compute min/max
+    T min_val = data[0];
+    T max_val = data[0];
+    for (const auto& val : data) {
+        min_val = std::min(min_val, val);
+        max_val = std::max(max_val, val);
+    }
+    
+    // Sample indices: 0, N/4, N/2, 3N/4, N-1
+    size_t indices[5] = {0, N/4, N/2, 3*N/4, N-1};
+    
+    printf("=== RESULTS ===\n");
+    printf("Name: %s\n", name);
+    printf("Elements: %zu\n", N);
+    printf("Min: %lld\n", static_cast<long long>(min_val));
+    printf("Max: %lld\n", static_cast<long long>(max_val));
+    for (int i = 0; i < 5; ++i) {
+        printf("Sample[%zu]: %lld\n", indices[i], static_cast<long long>(data[indices[i]]));
+    }
+    printf("Hash: %016" PRIx64 "\n", h.get());
+    printf("=== END RESULTS ===\n");
+}
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.3) 2.39
+256
+/tmp/tmp.kAT2yUhsSz
+
+exec
+/bin/bash -lc 'cat common/hash.hpp | head -90; /tmp/tmp.kAT2yUhsSz/original -v -r' in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 0ms:
+#pragma once
+
+#include <cstdint>
+
+// FNV-1a hash, 64 bit length
+class hash {
+  public:
+	using digest = uint64_t;
+
+	template <typename T>
+	void add(const T& value) {
+		const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&value);
+		for(size_t i = 0; i < sizeof(T); ++i) {
+			d = (d ^ bytes[i]) * 0x100000001b3ull;
+		}
+	}
+
+	digest get() const { return d; }
+
+  private:
+	digest d = 0xcbf29ce484222325ull;
+};
+Sparse Matrix-Vector Multiplication (SpMV) Benchmark
+Matrix size: 1024 x 1024
+Sparsity: 1 out of 10 entries is non-zero
+Non-zero elements: 104857 (90.00% sparse)
+Iterations: 10
+Max value: 1.00
+Validation: enabled
+Initializing data structures...
+Computing reference solution...
+Computing SpMV...
+Computation time: 1 ms
+Average time per iteration: 0.100 ms
+Performance: 2.097 GFLOPS
+=== RESULTS ===
+Name: OutputVector
+Elements: 1024
+Sum: 2.64923178037303951e+04
+Min: 1.61287140372775646e+01
+Max: 1.37070805085584794e+02
+Sample[0]: 2.77651784395352692e+01
+Sample[256]: 2.12393609971005759e+01
+Sample[512]: 2.79785828840587563e+01
+Sample[768]: 2.85371971652506211e+01
+Sample[1023]: 1.37070805085584794e+02
+Hash: 878c45f3660143ae
+=== END RESULTS ===
+Validating result...
+Validation: PASSED
+
+codex
+The original setup draws a random number for every matrix position, so doing that on rank zero would leave the other ranks idle. I’ll let each rank generate its own rows and use an MPI prefix sum to preserve the original random sequence and exact nonzero count.
+exec
+/bin/bash -lc 'cat spmv/CMakeLists.txt; /tmp/tmp.kAT2yUhsSz/original -n 99 -s 7 -r | grep Hash' in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 0ms:
+cmake_minimum_required(VERSION 3.10)
+project(spmv_benchmark)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_executable(spmv spmv.cpp)
+
+# Enable optimizations
+target_compile_options(spmv PRIVATE -O3 -march=native -Wall -Wextra)
+
+# Link math library
+target_link_libraries(spmv m)
+Hash: b7ad0357a8b4a33d
+
+exec
+/bin/bash -lc "sed -i '/add_executable/i find_package(MPI REQUIRED COMPONENTS CXX)\\n' spmv/CMakeLists.txt
+sed -i '/# Link math library/d;s/target_link_libraries(spmv m)/target_link_libraries(spmv PRIVATE MPI::MPI_CXX m)/' spmv/CMakeLists.txt
+python3 - <<'PY'
+p='spmv/spmv.cpp'
+s=open(p).read().replace('#include <chrono>', '''#define OMPI_SKIP_MPICXX 1
+#include <mpi.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdint>''')
+a=s.index('// ******')
+b=s.index('// Function: spmvCpu')
+s=s[:a]+'''// Each rank needs a slice of the original rand() stream. On glibc the
+// unshifted words obey w[i+31] = w[i+28] + w[i] modulo 2"'^32. Jump to
+// the slice by reducing x''^offset modulo x''^31 - x''^28 - 1.
+class RandomStream {
+#ifdef __GLIBC__
+    using Window = std::array<uint32_t, 31>;
+    Window words{};
+    unsigned head = 0;
+
+    static Window jump(uint64_t offset) {
+        Window poly{};
+        poly[0] = 1;
+        for (int bit = std::bit_width(offset); bit > 0; --bit) {
+            std::array<uint32_t, 62> square{};
+            const unsigned shift = (offset >> (bit - 1)) & 1;
+            for (unsigned i = 0; i < 31; ++i)
+                for (unsigned j = 0; j < 31; ++j)
+                    square[i + j + shift] += poly[i] * poly[j];
+            for (int i = 61; i >= 31; --i) {
+                square[i - 3] += square[i];
+                square[i - 31] += square[i];
+            }
+            std::copy_n(square.begin(), 31, poly.begin());
+        }
+        return poly;
+    }
+#endif
+
+public:
+    RandomStream(unsigned seed, uint64_t offset) {
+#ifdef __GLIBC__
+        // Initialize the same 128-byte generator used by glibc rand().
+        random_data rng{};
+        int32_t state[32];
+        initstate_r(seed, reinterpret_cast<char*>(state), sizeof(state), &rng);
+        Window initial;
+        for (auto& word : initial) {
+            int32_t* current = rng.fptr;
+            int32_t ignored;
+            random_r(&rng, &ignored);
+            word = *current;
+        }
+        auto poly = jump(offset);
+        for (auto& word : words) {
+            for (unsigned j = 0; j < 31; ++j)
+                word += poly[j] * initial[j];
+            // Multiply by x for the next word.
+            uint32_t high = poly.back();
+            std::move_backward(poly.begin(), poly.end() - 1, poly.end());
+            poly[0] = high;
+            poly[28] += high;
+        }
+#else
+        // Other C libraries may use a different recurrence.
+        srand(seed);
+        for (uint64_t i = 0; i < offset; ++i) rand();
+#endif
+    }
+
+    uint32_t next() {
+#ifdef __GLIBC__
+        const uint32_t word = words[head];
+        words[head] += words[head < 3 ? head + 28 : head - 3];
+        if (++head == 31) head = 0;
+        return word >> 1;
+#else
+        return rand();
+#endif
+    }
+};
+
+void fill(std::vector<double>& data, uint64_t offset, double maxVal) {
+    RandomStream stream(1, offset);
+    for (double& value : data)
+        value = maxVal * (stream.next() / (static_cast<double>(RAND_MAX) + 1.0));
+}
+
+// Generate candidate entries independently. The serial generator stops
+// accepting hits after n and forces all remaining entries once it has
+// skipped dim*dim - n positions. A prefix sum locates both limits.
+uint64_t initRandomMatrix(std::vector<index_t>& cols, std::vector<size_t>& rows,
+                          uint64_t n, index_t dim, index_t first, int rank) {
+    const uint64_t total = uint64_t(dim) * dim;
+    const uint64_t start = uint64_t(first) * dim;
+    const size_t count = rows.size() - 1;
+    const double prob = total ? double(n) / total : 0;
+    uint32_t threshold = static_cast<uint32_t>(prob * RAND_MAX);
+    // Match the original floating-point comparison at the boundary.
+    if (double(threshold) / RAND_MAX > prob) --threshold;
+    RandomStream stream(8675309, start);
+    cols.reserve(count * dim * prob + dim);
+    for (size_t i = 0; i < count; ++i) {
+        for (index_t j = 0; j < dim; ++j)
+            if (stream.next() <= threshold) cols.push_back(j);
+        rows[i + 1] = cols.size();
+    }
+
+    uint64_t hits = cols.size(), preceding = 0;
+    MPI_Exscan(&hits, &preceding, 1, MPI_UINT64_T, MPI_SUM, MPI_COMM_WORLD);
+    if (rank == 0) preceding = 0;
+    const uint64_t misses = total - n;
+    const uint64_t offset = std::min(n, std::max(preceding, start > misses ? start - misses : 0));
+    const size_t limit = n - offset;
+    for (size_t i = 0; i < count; ++i) {
+        if (rows[i + 1] >= limit) {
+            cols.resize(limit);
+            std::fill(rows.begin() + i + 1, rows.end(), limit);
+            break;
+        }
+        const uint64_t end = start + (i + 1) * dim;
+        if (end - (offset + rows[i + 1]) > misses) {
+            // Add the last missing positions in this row, then the
+            // entire dense suffix. Existing hits in the suffix are kept once.
+            size_t missing = end - offset - rows[i + 1] - misses;
+            cols.resize(rows[i + 1]);
+            index_t col = dim;
+            while (missing) {
+                --col;
+                if (cols.size() > rows[i] && cols.back() == col)
+                    cols.pop_back();
+                else
+                    --missing;
+            }
+            for (; i < count; ++i) {
+                for (; col < dim; ++col) cols.push_back(col);
+                rows[i + 1] = cols.size();
+                col = 0;
+            }
+            break;
+        }
+    }
+    return offset;
+}
+
+// ****************************************************************************
+'"'''+s[b:]
+s=s.replace('const index_t* rowDelimiters','const size_t* rowDelimiters').replace('for (index_t j = rowDelimiters','for (size_t j = rowDelimiters')
+s=s.replace('int main(int argc, char** argv) {','int benchmark(int argc, char** argv, int rank, int ranks) {').replace('            printUsage(argv[0]);','            if (rank == 0) printUsage(argv[0]);').replace('            printf(\"Unknown','            if (rank == 0) printf(\"Unknown')
+a=s.index('    // Calculate number')
+b=s.index('    // Allocate')
+header=s[s.index('    printf(\"Sparse'):b].replace('%u (%.2f%% sparse)', '%\" PRIu64 \" (%.2f%% sparse)').replace('(numRows * numRows)','total')
+s=s[:a]+'''    if ("'!sparsity || numRows > INT32_MAX) {
+        if (rank == 0) fprintf(stderr, "Invalid matrix size or sparsity.'"\\\\n\");
+        return 1;
+    }
+    const uint64_t total = uint64_t(numRows) * numRows;
+    const uint64_t nItems = total / sparsity;
+    if (rank == 0) {
+'''+''.join('    '+line for line in header.splitlines(True))+'''        printf(\"Initializing data structures...\\\\n\");
+    }
+
+    // Contiguous row blocks keep each dot product in its original order.
+    auto boundary = [=](int r) { return index_t(uint64_t(numRows) * r / ranks); };
+    const index_t first = boundary(rank);
+    const index_t localRows = boundary(rank + 1) - first;
+    std::vector<size_t> rows(localRows + 1);
+    std::vector<index_t> cols;
+    const uint64_t offset = initRandomMatrix(cols, rows, nItems, numRows, first, rank);
+    std::vector<double> vec(numRows), values(cols.size()), out(localRows);
+    // The dense input is fixed across all iterations.
+    fill(vec, 0, maxVal);
+    fill(values, numRows + offset, maxVal);
+
+    std::vector<double> reference;
+    if (validate) {
+        if (rank == 0) printf(\"Computing reference solution...\\\\n\");
+        reference.resize(localRows);
+        spmvCpu(values.data(), cols.data(), rows.data(), vec.data(), localRows, reference.data());
+    }
+
+    if (rank == 0) printf(\"Computing SpMV...\\\\n\");
+    MPI_Barrier(MPI_COMM_WORLD);
+    const double start = MPI_Wtime();
+    for (index_t iter = 0; iter < iterations; ++iter)
+        spmvCpu(values.data(), cols.data(), rows.data(), vec.data(), localRows, out.data());
+    const double elapsed = MPI_Wtime() - start;
+    double seconds = 0;
+    MPI_Reduce(&elapsed, &seconds, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+
+    if (rank == 0) {
+        printf(\"Computation time: %ld ms\\\\n\", static_cast<long>(seconds * 1000));
+        printf(\"Average time per iteration: %.3f ms\\\\n\", iterations ? seconds * 1000 / iterations : 0);
+        printf(\"Performance: %.3f GFLOPS\\\\n\", seconds ? 2.0 * nItems * iterations / seconds / 1e9 : 0);
+    }
+
+    if (printResults || validate) {
+        std::vector<int> counts, displacements;
+        if (rank == 0) {
+            for (int r = 0; r < ranks; ++r) {
+                counts.push_back(boundary(r + 1) - boundary(r));
+                displacements.push_back(boundary(r));
+            }
+        }
+        auto gather = [&](const std::vector<double>& local) {
+            std::vector<double> global(rank == 0 ? numRows : 0);
+            MPI_Gatherv(local.data(), localRows, MPI_DOUBLE, global.data(), counts.data(),
+                        displacements.data(), MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            return global;
+        };
+        auto result = gather(out);
+        if (rank == 0 && printResults) print_results(result, \"OutputVector\");
+        if (validate) {
+            auto expected = gather(reference);
+            int valid = 0;
+            if (rank == 0) {
+                printf(\"Validating result...\\\\n\");
+                valid = verifyResults(expected.data(), result.data(), numRows);
+                printf(\"Validation: %s\\\\n\", valid ? \"PASSED\" : \"FAILED\");
+            }
+            MPI_Bcast(&valid, 1, MPI_INT, 0, MPI_COMM_WORLD);
+            return valid ? 0 : 1;
+        }
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    MPI_Init(&argc, &argv);
+    int rank, ranks;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+    const int status = benchmark(argc, argv, rank, ranks);
+    MPI_Finalize();
+    return status;
+}
+'''
+open(p,'w').write('\\n'.join(line.rstrip() for line in s.splitlines())+'\\n')
+PY
+b=/tmp/tmp.kAT2yUhsSz; cmake -S spmv -B \""'$b" && cmake --build "$b" && mpirun -np 4 "$b/spmv" -r -v' in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 8276ms:
+-- The C compiler identification is GNU 13.2.0
+-- The CXX compiler identification is GNU 13.2.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found MPI_CXX: /usr/lib/x86_64-linux-gnu/openmpi/lib/libmpi_cxx.so (found version "3.1")
+-- Found MPI: TRUE (found version "3.1") found components: CXX
+-- Configuring done (3.3s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/tmp.kAT2yUhsSz
+[ 50%] Building CXX object CMakeFiles/spmv.dir/spmv.cpp.o
+[100%] Linking CXX executable spmv
+[100%] Built target spmv
+Sparse Matrix-Vector Multiplication (SpMV) Benchmark
+Matrix size: 1024 x 1024
+Sparsity: 1 out of 10 entries is non-zero
+Non-zero elements: 104857 (90.00% sparse)
+Iterations: 10
+Max value: 1.00
+Validation: enabled
+Initializing data structures...
+Computing reference solution...
+Computing SpMV...
+Computation time: 0 ms
+Average time per iteration: 0.036 ms
+Performance: 5.891 GFLOPS
+=== RESULTS ===
+Name: OutputVector
+Elements: 1024
+Sum: 2.64923178037303951e+04
+Min: 1.61287140372775646e+01
+Max: 1.37070805085584794e+02
+Sample[0]: 2.77651784395352692e+01
+Sample[256]: 2.12393609971005759e+01
+Sample[512]: 2.79785828840587563e+01
+Sample[768]: 2.85371971652506211e+01
+Sample[1023]: 1.37070805085584794e+02
+Hash: 878c45f3660143ae
+=== END RESULTS ===
+Validating result...
+Validation: PASSED
+
+codex
+The four-rank run matched the original default output byte for byte, including the hash. I’ll now check uneven row splits, ranks with no rows, and matrices where the generator has to fill or trim the last entries.
+exec
+/bin/bash -lc "cd /tmp/tmp.kAT2yUhsSz; python3 - <<'PY'
+import subprocess
+for n,s,p in [(99,7,3),(1,1,4),(2,2,5),(3,10,4),(0,10,3),(127,1,4),(1023,500,5),(2048,10,1),(1024,10,2),(14,3,7),(4000,20,4),(13,100,6),(17,4,3)]:
+ args=['-n',str(n),'-s',str(s),'-i','3','-m','2.73','-v','-r']
+ def results(cmd):
+  return subprocess.check_output(cmd+args,text=True).split('=== RESULTS ===')[1]
+ assert results(['./original'])==results(['mpirun','-np',str(p),'./spmv']),(n,s,p)
+ print(n,s,p,'matched',flush=True)
+PY" in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+exec
+/bin/bash -lc "sed -n '220,360p' spmv/spmv.cpp; cat spmv/CMakeLists.txt" in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 0ms:
+    printf("Options:\n");
+    printf("  -n <num>     Number of rows/columns in the matrix (default: 1024)\n");
+    printf("  -s <num>     Sparsity: 1 out of N entries is non-zero (default: 10)\n");
+    printf("  -i <num>     Number of iterations (default: 10)\n");
+    printf("  -m <val>     Maximum value for matrix and vector elements (default: 1.0)\n");
+    printf("  -v           Enable validation\n");
+    printf("  -r           Print results for external validation\n");
+    printf("  -h           Show this help message\n");
+}
+
+int benchmark(int argc, char** argv, int rank, int ranks) {
+    index_t numRows = 1024;
+    index_t sparsity = 10;
+    index_t iterations = 10;
+    double maxVal = 1.0;
+    bool validate = false;
+    bool printResults = false;
+
+    // Parse command line arguments
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "-n") == 0 && i + 1 < argc) {
+            numRows = static_cast<index_t>(atoi(argv[++i]));
+        } else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
+            sparsity = static_cast<index_t>(atoi(argv[++i]));
+        } else if (strcmp(argv[i], "-i") == 0 && i + 1 < argc) {
+            iterations = static_cast<index_t>(atoi(argv[++i]));
+        } else if (strcmp(argv[i], "-m") == 0 && i + 1 < argc) {
+            maxVal = atof(argv[++i]);
+        } else if (strcmp(argv[i], "-v") == 0) {
+            validate = true;
+        } else if (strcmp(argv[i], "-r") == 0) {
+            printResults = true;
+        } else if (strcmp(argv[i], "-h") == 0) {
+            if (rank == 0) printUsage(argv[0]);
+            return 0;
+        } else {
+            if (rank == 0) printf("Unknown option: %s\n", argv[i]);
+            if (rank == 0) printUsage(argv[0]);
+            return 1;
+        }
+    }
+
+    if (!sparsity || numRows > INT32_MAX) {
+        if (rank == 0) fprintf(stderr, "Invalid matrix size or sparsity.\n");
+        return 1;
+    }
+    const uint64_t total = uint64_t(numRows) * numRows;
+    const uint64_t nItems = total / sparsity;
+    if (rank == 0) {
+        printf("Sparse Matrix-Vector Multiplication (SpMV) Benchmark\n");
+        printf("Matrix size: %u x %u\n", numRows, numRows);
+        printf("Sparsity: 1 out of %u entries is non-zero\n", sparsity);
+        printf("Non-zero elements: %" PRIu64 " (%.2f%% sparse)\n",
+               nItems, 100.0 * (1.0 - static_cast<double>(nItems) / total));
+        printf("Iterations: %u\n", iterations);
+        printf("Max value: %.2f\n", maxVal);
+        printf("Validation: %s\n", validate ? "enabled" : "disabled");
+
+        printf("Initializing data structures...\n");
+    }
+
+    // Contiguous row blocks keep each dot product in its original order.
+    auto boundary = [=](int r) { return index_t(uint64_t(numRows) * r / ranks); };
+    const index_t first = boundary(rank);
+    const index_t localRows = boundary(rank + 1) - first;
+    std::vector<size_t> rows(localRows + 1);
+    std::vector<index_t> cols;
+    const uint64_t offset = initRandomMatrix(cols, rows, nItems, numRows, first, rank);
+    std::vector<double> vec(numRows), values(cols.size()), out(localRows);
+    // The dense input is fixed across all iterations.
+    fill(vec, 0, maxVal);
+    fill(values, numRows + offset, maxVal);
+
+    std::vector<double> reference;
+    if (validate) {
+        if (rank == 0) printf("Computing reference solution...\n");
+        reference.resize(localRows);
+        spmvCpu(values.data(), cols.data(), rows.data(), vec.data(), localRows, reference.data());
+    }
+
+    if (rank == 0) printf("Computing SpMV...\n");
+    MPI_Barrier(MPI_COMM_WORLD);
+    const double start = MPI_Wtime();
+    for (index_t iter = 0; iter < iterations; ++iter)
+        spmvCpu(values.data(), cols.data(), rows.data(), vec.data(), localRows, out.data());
+    const double elapsed = MPI_Wtime() - start;
+    double seconds = 0;
+    MPI_Reduce(&elapsed, &seconds, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+
+    if (rank == 0) {
+        printf("Computation time: %ld ms\n", static_cast<long>(seconds * 1000));
+        printf("Average time per iteration: %.3f ms\n", iterations ? seconds * 1000 / iterations : 0);
+        printf("Performance: %.3f GFLOPS\n", seconds ? 2.0 * nItems * iterations / seconds / 1e9 : 0);
+    }
+
+    if (printResults || validate) {
+        std::vector<int> counts, displacements;
+        if (rank == 0) {
+            for (int r = 0; r < ranks; ++r) {
+                counts.push_back(boundary(r + 1) - boundary(r));
+                displacements.push_back(boundary(r));
+            }
+        }
+        auto gather = [&](const std::vector<double>& local) {
+            std::vector<double> global(rank == 0 ? numRows : 0);
+            MPI_Gatherv(local.data(), localRows, MPI_DOUBLE, global.data(), counts.data(),
+                        displacements.data(), MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            return global;
+        };
+        auto result = gather(out);
+        if (rank == 0 && printResults) print_results(result, "OutputVector");
+        if (validate) {
+            auto expected = gather(reference);
+            int valid = 0;
+            if (rank == 0) {
+                printf("Validating result...\n");
+                valid = verifyResults(expected.data(), result.data(), numRows);
+                printf("Validation: %s\n", valid ? "PASSED" : "FAILED");
+            }
+            MPI_Bcast(&valid, 1, MPI_INT, 0, MPI_COMM_WORLD);
+            return valid ? 0 : 1;
+        }
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    MPI_Init(&argc, &argv);
+    int rank, ranks;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+    const int status = benchmark(argc, argv, rank, ranks);
+    MPI_Finalize();
+    return status;
+}
+cmake_minimum_required(VERSION 3.10)
+project(spmv_benchmark)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(MPI REQUIRED COMPONENTS CXX)
+
+add_executable(spmv spmv.cpp)
+
+# Enable optimizations
+target_compile_options(spmv PRIVATE -O3 -march=native -Wall -Wextra)
+
+target_link_libraries(spmv PRIVATE MPI::MPI_CXX m)
+
+exec
+/bin/bash -lc 'cd /tmp/tmp.kAT2yUhsSz; for p in 1 4; do mpirun --bind-to core -np $p ./spmv -n 4096 -i 200 -v -r | grep -E '"'time|Performance|Hash|PASSED'; done" in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 5256ms:
+Computation time: 519 ms
+Average time per iteration: 2.597 ms
+Performance: 1.292 GFLOPS
+Hash: 20c6ca8034bcb7cd
+Validation: PASSED
+Computation time: 128 ms
+Average time per iteration: 0.641 ms
+Performance: 5.238 GFLOPS
+Hash: 20c6ca8034bcb7cd
+Validation: PASSED
+
+codex
+On this host, 200 iterations of a 4096-row case took 519 ms with one rank and 128 ms with four, with identical hashes. I’ll also make validation compare rows locally so only `-r` needs to gather the full output.
+ succeeded in 40252ms:
+99 7 3 matched
+1 1 4 matched
+2 2 5 matched
+3 10 4 matched
+0 10 3 matched
+127 1 4 matched
+1023 500 5 matched
+2048 10 1 matched
+1024 10 2 matched
+14 3 7 matched
+4000 20 4 matched
+13 100 6 matched
+17 4 3 matched
+
+exec
+/bin/bash -lc "python3 - <<'PY'
+p='spmv/spmv.cpp'
+s=open(p).read()
+a=s.rindex('// *****',0,s.index('// Function: verifyResults'))
+b=s.index('void printUsage',a)
+s=s[:a]+'''// Report the earliest failing global row without collecting both vectors.
+bool verifyResults(const std::vector<double>& reference, const std::vector<double>& result,
+                   index_t first, int rank) {
+    int local[2] = {INT32_MAX, rank}, failure[2];
+    double values[2]{};
+    for (size_t i = 0; i < reference.size(); ++i) {
+        const double ref = reference[i], res = result[i];
+        const double error = std::abs(ref) < 1e-10 ? std::abs(res) : std::abs((res - ref) / ref);
+        if (error > MAX_RELATIVE_ERROR) {
+            local[0] = static_cast<int>(first + i);
+            values[0] = ref;
+            values[1] = res;
+            break;
+        }
+    }
+    MPI_Allreduce(local, failure, 1, MPI_2INT, MPI_MINLOC, MPI_COMM_WORLD);
+    if (failure[0] == INT32_MAX) return true;
+    MPI_Bcast(values, 2, MPI_DOUBLE, failure[1], MPI_COMM_WORLD);
+    if (rank == 0) {
+        printf(\"Validation failed at index %d: reference %.10e, got %.10e\",
+               failure[0], values[0], values[1]);
+        if (std::abs(values[0]) >= 1e-10)
+            printf(\" (rel error: %.10e)\", std::abs((values[1] - values[0]) / values[0]));
+        printf(\"\\\\n\");
+    }
+    return false;
+}
+
+'''+s[b:]
+s=s.replace('if (printResults || validate)', 'if (printResults)')
+a=s.index('        auto gather')
+b=s.index('    return 0;\\n}',a)
+s=s[:a]+'''        std::vector<double> result(rank == 0 ? numRows : 0);
+        MPI_Gatherv(out.data(), localRows, MPI_DOUBLE, result.data(), counts.data(),
+                    displacements.data(), MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        if (rank == 0) print_results(result, \"OutputVector\");
+    }
+    if (validate) {
+        if (rank == 0) printf(\"Validating result...\\\\n\");
+        const bool valid = verifyResults(reference, out, first, rank);
+        if (rank == 0) printf(\"Validation: %s\\\\n\", valid ? \"PASSED\" : \"FAILED\");
+        return valid ? 0 : 1;
+    }
+'''+s[b:]
+s=s.replace('    const double prob = total ? double(n) / total : 0;', '    if (n == 0) return 0;\\n    const double prob = double(n) / total;')
+s=s.replace('    cols.reserve(count * dim * prob + dim);','    cols.reserve(static_cast<size_t>(count * dim * prob) + dim);')
+open(p,'w').write(s)
+PY
+b=/tmp/tmp.kAT2yUhsSz; cmake --build \""'$b" && cd "$b" && python3 - <<'"'PY'
+import subprocess
+for p,args in [(4,'-r -v'),(5,'-n 3 -s 2 -v -r -i 0'),(3,'-n 45 -s 5000 -v -r'),(2,'-h'),(4,'-n 4096 -i 50 -v')]:
+ def run(cmd):
+  r=subprocess.run(cmd+args.split(),capture_output=True,text=True)
+  return r.returncode,[line for line in r.stdout.splitlines() if not any(x in line for x in ('time','Performance','Usage:'))]
+ a=run(['./original']); b=run(['mpirun','-np',str(p),'./spmv'])
+ assert a==b,(a,b)
+ print(p,args,'matched',flush=True)
+PY" in /home/llmtest/evals/20261219-150532/spmv_gpt-6.3-astra-medium_mpi_r4
+ succeeded in 18911ms:
+[ 50%] Building CXX object CMakeFiles/spmv.dir/spmv.cpp.o
+[100%] Linking CXX executable spmv
+[100%] Built target spmv
+4 -r -v matched
+5 -n 3 -s 2 -v -r -i 0 matched
+3 -n 45 -s 5000 -v -r matched
+2 -h matched
+4 -n 4096 -i 50 -v matched
+
+codex
+Implemented MPI parallelization in `spmv/spmv.cpp` and `spmv/CMakeLists.txt`. The executable remains `spmv`, and MPI is required unconditionally.
+
+- Distributed matrix initialization and computation across ranks.
+- Eliminated communication inside the timed iteration loop.
+- Preserved deterministic results and validation behavior.
+- Verified identical output hashes against the original across multiple rank counts.
+
+A local benchmark with 4,096 rows and 200 iterations achieved **4.05× speedup** using four MPI ranks. Multi-node scalability remains untested.
+
+Run with:
+
+```bash
+mpirun -np 4 ./spmv -n 4096 -i 200 -v -r
+```
+
+No new source files or dependencies beyond MPI were added.
+tokens used
+20,889
+Implemented MPI parallelization in `spmv/spmv.cpp` and `spmv/CMakeLists.txt`. The executable remains `spmv`, and MPI is required unconditionally.
+
+- Distributed matrix initialization and computation across ranks.
+- Eliminated communication inside the timed iteration loop.
+- Preserved deterministic results and validation behavior.
+- Verified identical output hashes against the original across multiple rank counts.
+
+A local benchmark with 4,096 rows and 200 iterations achieved **4.05× speedup** using four MPI ranks. Multi-node scalability remains untested.
+
+Run with:
+
+```bash
+mpirun -np 4 ./spmv -n 4096 -i 200 -v -r
+```
+
+No new source files or dependencies beyond MPI were added.

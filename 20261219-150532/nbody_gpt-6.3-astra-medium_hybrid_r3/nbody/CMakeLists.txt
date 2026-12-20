@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.24)
+project(nbody_benchmark LANGUAGES CXX)
+
+# CUDA 12.0 and 12.1 require GCC 12 or earlier as the host compiler.
+if(NOT CMAKE_CUDA_HOST_COMPILER AND NOT DEFINED ENV{CUDAHOSTCXX}
+   AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13)
+    find_package(CUDAToolkit REQUIRED)
+    if(CUDAToolkit_VERSION VERSION_LESS 12.2)
+        find_program(CMAKE_CUDA_HOST_COMPILER g++-12 REQUIRED)
+    endif()
+endif()
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
+    set(use_detected_arch ON)
+endif()
+enable_language(CUDA)
+find_package(MPI REQUIRED COMPONENTS CXX)
+find_package(OpenMP REQUIRED COMPONENTS CXX)
+
+set_source_files_properties(nbody.cpp PROPERTIES LANGUAGE CUDA)
+add_executable(nbody nbody.cpp)
+if(use_detected_arch AND CMAKE_CUDA_ARCHITECTURES_NATIVE)
+    set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA architectures" FORCE)
+    set_property(TARGET nbody PROPERTY CUDA_ARCHITECTURES native)
+endif()
+target_compile_features(nbody PRIVATE cuda_std_17)
+target_compile_definitions(nbody PRIVATE OMPI_SKIP_MPICXX MPICH_SKIP_MPICXX)
+target_compile_options(nbody PRIVATE -O3 -Xcompiler=-fopenmp,-march=native,-Wall,-Wextra)
+target_link_libraries(nbody PRIVATE MPI::MPI_CXX OpenMP::OpenMP_CXX m)
