@@ -930,6 +930,9 @@ int benchmark(int argc, char** argv, int rank, int ranks) {
         state.nonZeroKij = total[0];
         state.receivedEnergy = total[1];
     }
+    double localDuration = afterDist - start;
+    double maxDuration = 0.0;
+    MPI_Reduce(&localDuration, &maxDuration, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     if (!rows.root()) return 0;
 
     long preDuration = static_cast<long>((afterPre - start) * 1000);
@@ -940,7 +943,7 @@ int benchmark(int argc, char** argv, int rank, int ranks) {
     printf("Distance computation time: %ld ms\n\n", distDuration);
 
     // Total time
-    long totalTime = preDuration + simDuration + distDuration;
+    long totalTime = static_cast<long>(maxDuration * 1000);
     printf("Total computation time: %ld ms\n", totalTime);
 
     // Performance metrics

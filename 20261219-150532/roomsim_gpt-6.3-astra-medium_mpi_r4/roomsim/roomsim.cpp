@@ -896,6 +896,9 @@ int benchmark(int argc, char** argv, int rank, int ranks) {
     double simEnd = MPI_Wtime();
     computeDistances(state);
     double distEnd = MPI_Wtime();
+    double localElapsed = distEnd - start;
+    double maxElapsed = 0.0;
+    MPI_Reduce(&localElapsed, &maxElapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
     if (validate) {
         uint64_t total = 0;
@@ -912,7 +915,7 @@ int benchmark(int argc, char** argv, int rank, int ranks) {
     printf("Distance computation time: %ld ms\n", distDuration);
 
     // Total time
-    long totalTime = preDuration + simDuration + distDuration;
+    long totalTime = static_cast<long>(maxElapsed * 1000);
     printf("Total computation time: %ld ms\n", totalTime);
 
     // Performance metrics

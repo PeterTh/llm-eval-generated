@@ -324,7 +324,9 @@ static int run(int argc, char** argv, int rank, int ranks) {
 
     const double start = MPI_Wtime();
     const auto clusters = qtClustering(points, threshold, rank, ranks);
-    const double time_sec = MPI_Wtime() - start;
+    const double local_time_sec = MPI_Wtime() - start;
+    double time_sec = 0.0;
+    MPI_Reduce(&local_time_sec, &time_sec, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     if (rank != 0) return 0;
 
     printf("Clustering time: %.0f ms\n", time_sec * 1000.0);

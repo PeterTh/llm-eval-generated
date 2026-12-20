@@ -1078,15 +1078,17 @@ int benchmark(int argc, char** argv, int rank, int size) {
     runSimulation(m, p, history.data, timesteps, state.sourceIndex, reflectivity, window);
     double sim = MPI_Wtime();
     computeDistances(state, p, history.data);
-    if (rank) return 0;
     double dist = MPI_Wtime();
+    double localDuration = dist - start, maxDuration = 0;
+    MPI_Reduce(&localDuration, &maxDuration, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    if (rank) return 0;
     double preDuration = (pre-start)*1000, simDuration = (sim-pre)*1000, distDuration = (dist-sim)*1000;
     printf("Precomputation time: %.3f ms\n", preDuration);
     printf("Simulation time: %.3f ms\n", simDuration);
     printf("Distance computation time: %.3f ms\n", distDuration);
 
     // Total time
-    double totalTime = preDuration + simDuration + distDuration;
+    double totalTime = maxDuration * 1000;
     printf("Total computation time: %.3f ms\n", totalTime);
 
     // Performance metrics

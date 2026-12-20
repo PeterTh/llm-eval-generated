@@ -1014,6 +1014,8 @@ int benchmark(int argc, char** argv, int rank) {
     MPI_Gatherv(rank ? state.distances.data() + part.first : MPI_IN_PLACE, part.rows, MPI_FLOAT,
                 state.distances.data(), part.counts.data(), part.starts.data(), MPI_FLOAT, 0, MPI_COMM_WORLD);
     double dist = MPI_Wtime();
+    double localElapsed = dist - start, maxElapsed = 0.0;
+    MPI_Reduce(&localElapsed, &maxElapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     if (staging) CUDA(cudaFreeHost(staging));
     if (rank) return 0;
     state.receivedEnergy = std::count(received.begin(), received.end(), 1);
@@ -1023,7 +1025,7 @@ int benchmark(int argc, char** argv, int rank) {
            preDuration, simDuration, distDuration);
 
     // Total time
-    long totalTime = preDuration + simDuration + distDuration;
+    long totalTime = static_cast<long>(maxElapsed * 1000);
     printf("Total computation time: %ld ms\n", totalTime);
 
     // Performance metrics

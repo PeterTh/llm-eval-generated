@@ -1081,15 +1081,17 @@ int benchmark(int argc, char** argv) {
 
     computeDistances(state);
 
-    if (rankId) return 0;
     auto endDist = std::chrono::high_resolution_clock::now();
+    long localTime = std::chrono::duration_cast<std::chrono::milliseconds>(endDist - startPre).count();
+    long totalTime = 0;
+    MPI_Reduce(&localTime, &totalTime, 1, MPI_LONG, MPI_MAX, 0, MPI_COMM_WORLD);
+    if (rankId) return 0;
     auto distDuration = std::chrono::duration_cast<std::chrono::milliseconds>(endDist - startDist).count();
 
     printf("Distance computation time: %ld ms\n", distDuration);
     printf("\n");
 
     // Total time
-    long totalTime = preDuration + simDuration + distDuration;
     printf("Total computation time: %ld ms\n", totalTime);
 
     // Performance metrics

@@ -1061,6 +1061,9 @@ int run(int argc, char** argv, int rank) {
     double afterSim = MPI_Wtime();
     computeDistances(p, history.data, state);
     double end = MPI_Wtime();
+    double localElapsedMs = (end-start)*1000;
+    double maxElapsedMs = 0;
+    MPI_Reduce(&localElapsedMs, &maxElapsedMs, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     if (rank) return 0;
     long preDuration = long((afterPre-start)*1000);
     long simDuration = long((afterSim-afterPre)*1000);
@@ -1070,7 +1073,7 @@ int run(int argc, char** argv, int rank) {
     printf("Distance computation time: %ld ms\n", distDuration);
 
     // Total time
-    long totalTime = long((end-start)*1000);
+    long totalTime = long(maxElapsedMs);
     printf("Total computation time: %ld ms\n", totalTime);
 
     // Performance metrics
